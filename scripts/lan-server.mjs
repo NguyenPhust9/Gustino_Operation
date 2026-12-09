@@ -4,6 +4,7 @@ import { extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
+import { calculateBillCommissions, DECEMBER_BILL_POLICIES, validateBillPolicy } from '../src/lib/billCommission.ts'
 
 try {
   process.loadEnvFile?.('.env.local')
@@ -660,6 +661,57 @@ async function handleApi(request, response, url) {
     for (const branch of store.branches) ensureDefaultShiftsForBranch(branch.id)
     await persist()
     return json(response, 200, store.branches)
+  }
+  if (url.pathname === '/api/branch-bill-policies' || url.pathname === '/api/my-bill-commissions') {
+    const user = actor(request)
+    const profile = (store.profiles || []).find((item) => item.id === user.id)
+    if (!user.authenticated || !profile || profile.active === false) return json(response, 401, { error: 'Phiên đăng nhập không hợp lệ.' })
+    const policies = store.branchBillPolicies || DECEMBER_BILL_POLICIES.filter((policy) => (store.branches || []).some((branch) => branch.id === policy.branchId))
+    if (url.pathname === '/api/my-bill-commissions') {
+      if (request.method !== 'GET') return json(response, 405, { error: 'Phương thức không hợp lệ.' })
+      const from = url.searchParams.get('from') || ''
+      const to = url.searchParams.get('to') || ''
+      const validDate = (date) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date
+      if (!validDate(from) || !validDate(to) || from > to || Date.parse(to) - Date.parse(from) > 366 * 86400000) return json(response, 400, { error: 'Khoảng ngày không hợp lệ.' })
+      const own = calculateBillCommissions((store.salesReceipts || []).filter((bill) => bill.businessDate >= from && bill.businessDate <= to), policies)
+        .filter((bill) => bill.sellerId === profile.id)
+        .map(({ id, branchId, businessDate, totalAmount, commission, qualified }) => ({ id, branchId, businessDate, totalAmount, commission, qualified }))
+      return json(response, 200, own)
+    }
+    if (request.method === 'GET') return json(response, 200, policies)
+    if (request.method !== 'PUT') return json(response, 405, { error: 'Phương thức không hợp lệ.' })
+    if (profile.role !== 'admin') return json(response, 403, { error: 'Chỉ Admin được cài đặt hoa hồng bill.' })
+    let input
+    try { input = await body(request); validateBillPolicy(input) } catch { return json(response, 400, { error: 'Chính sách hoa hồng không hợp lệ.' }) }
+    if (!(store.branches || []).some((branch) => branch.id === input.branchId)) return json(response, 400, { error: 'Chi nhánh không hợp lệ.' })
+    const saved = { branchId: input.branchId, month: input.month, dailyTarget: input.dailyTarget }
+    store.branchBillPolicies = [...policies.filter((row) => row.branchId !== saved.branchId || row.month !== saved.month), saved]
+    await persist()
+    return json(response, 200, saved)
+  }
+  if (url.pathname === '/api/position-kpi-targets') {
+    const user = actor(request)
+    const profile = (store.profiles || []).find((item) => item.id === user.id)
+    if (!user.authenticated || !profile || profile.active === false) return json(response, 401, { error: 'Phiên đăng nhập không hợp lệ.' })
+    if (request.method === 'GET') return json(response, 200, store.positionKpiTargets || [])
+    if (request.method !== 'PUT') return json(response, 405, { error: 'Phương thức không hợp lệ.' })
+    if (profile.role !== 'admin') return json(response, 403, { error: 'Chỉ Admin được cài đặt KPI.' })
+    let input
+    try { input = await body(request) } catch { return json(response, 400, { error: 'Dữ liệu không hợp lệ.' }) }
+    if (!input || typeof input !== 'object') return json(response, 400, { error: 'Dữ liệu không hợp lệ.' })
+    if (!(store.branches || []).some((item) => item.id === input.branchId)) return json(response, 400, { error: 'Chi nhánh không hợp lệ.' })
+    const positions = ['pg_part_time', 'pg_full_time', 'shift_leader']
+    if (!Array.isArray(input.targets) || input.targets.length !== 3
+      || new Set(input.targets.map((row) => row?.position)).size !== 3
+      || input.targets.some((row) => !row || row.branchId !== input.branchId || !positions.includes(row.position)
+        || [row.weekdayTarget, row.weekendTarget, row.monthlyTarget].some((amount) => !Number.isSafeInteger(amount) || amount <= 0))) {
+      return json(response, 400, { error: 'Cần đủ ba vị trí, mỗi chỉ tiêu là số nguyên dương (VNĐ).' })
+    }
+    const targets = input.targets.map((row) => ({ branchId: input.branchId, position: row.position,
+      weekdayTarget: row.weekdayTarget, weekendTarget: row.weekendTarget, monthlyTarget: row.monthlyTarget }))
+    store.positionKpiTargets = [...(store.positionKpiTargets || []).filter((row) => row.branchId !== input.branchId), ...targets]
+    await persist()
+    return json(response, 200, targets)
   }
   if (url.pathname === '/api/commission-rules' && request.method === 'GET') {
     const user = actor(request)

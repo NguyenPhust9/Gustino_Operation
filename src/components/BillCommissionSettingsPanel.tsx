@@ -1,0 +1,65 @@
+import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { branchBillTarget } from '../lib/billCommission'
+import { BILL_SETUP_MESSAGE, getBillSettingsSnapshot, refreshBillSettings, saveBillPolicy, subscribeBillSettings } from '../lib/billCommissionSettings'
+import type { AppUser } from '../types'
+import './KpiSettingsPanel.css'
+
+export function BillCommissionSettingsPanel({ user, branches }: { user: AppUser; branches: { id: string; name: string }[] }) {
+  const state = useSyncExternalStore(subscribeBillSettings, getBillSettingsSnapshot)
+  const [branchId, setBranchId] = useState(branches[0]?.id || '')
+  const [month, setMonth] = useState('2026-12')
+  const targetText = (id: string, period: string) => String(branchBillTarget(id, `${period}-01`) || '')
+  const [target, setTarget] = useState(() => targetText(branchId, month))
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const branchKeys = branches.map((row) => row.id).join('|')
+  useEffect(() => {
+    if (dirty || busy) return
+    const next = branches.some((row) => row.id === branchId) ? branchId : branches[0]?.id || ''
+    setBranchId(next); setTarget(targetText(next, month))
+  }, [branchKeys, branchId, month, state.revision, dirty, busy])
+  if (user.role !== 'admin') return null
+  const selected = branches.find((row) => row.id === branchId)
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (busy || !selected) return
+    setBusy(true); setError(''); setSuccess('')
+    try {
+      if (!/^\d+$/.test(target.trim())) throw new Error('Nhập số nguyên dương, không có dấu phân cách.')
+      await saveBillPolicy(user, { branchId, month, dailyTarget: Number(target) })
+      setDirty(false); setSuccess(`Đã lưu KPI chi nhánh ${selected!.name}, tháng ${month}.`)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Không thể lưu chính sách.') }
+    finally { setBusy(false) }
+  }
+  return <form className="kpi-settings" onSubmit={save}>
+    <header><h3>KPI chi nhánh & Hoa hồng bill</h3><p>Đặt mốc doanh thu ngày theo từng tháng · VNĐ</p></header>
+    <div className="kpi-settings-grid">
+      <label>Chi nhánh<select value={branchId} disabled={dirty || busy} onChange={(event) => { setBranchId(event.target.value); setSuccess(''); setError('') }}>
+        {!branches.length && <option value="">Chưa có chi nhánh</option>}
+        {branches.map((row) => <option value={row.id} key={row.id}>{row.name}</option>)}
+      </select></label>
+      <label>Tháng áp dụng<input type="month" min="2026-12" required value={month} disabled={dirty || busy} onChange={(event) => { setMonth(event.target.value); setSuccess(''); setError('') }} /></label>
+      <label>KPI doanh thu chi nhánh / ngày<input type="text" inputMode="numeric" required value={target} disabled={busy || !selected || !state.available} onChange={(event) => { setTarget(event.target.value); setDirty(true); setSuccess(''); setError('') }} />
+        <small>{Number.isSafeInteger(Number(target)) && Number(target) > 0 ? `${Number(target).toLocaleString('vi-VN')} đ / ngày` : 'Chưa thiết lập cho tháng này'}</small>
+      </label>
+    </div>
+    <table><thead><tr><th>Tổng tiền mỗi bill</th><th>Hoa hồng</th></tr></thead><tbody>
+      <tr><td>Dưới 33.000đ</td><td>0đ</td></tr>
+      <tr><td>33.000đ đến dưới 95.000đ</td><td>2.000đ</td></tr>
+      <tr><td>95.000đ đến dưới 330.000đ</td><td>5.000đ</td></tr>
+      <tr><td>Từ 330.000đ</td><td>10.000đ</td></tr>
+    </tbody></table>
+    <p className="kpi-settings-note">Chi nhánh đạt mốc doanh thu ngày thì tất cả bill trong ngày được tính hoa hồng cho người bán, kể cả bill bán trước lúc đạt mốc. Chưa đạt thì hoa hồng bằng 0. Mỗi bill tính một lần theo tổng tiền, không nhân số sản phẩm.</p>
+    <p className="kpi-settings-note">Chính sách này thay thưởng KPI ngày/tuần. Mỗi tháng cần đặt riêng. Thay đổi mốc sẽ tính lại hoa hồng chưa chốt của cả tháng được chọn.</p>
+    {!state.available && <p role="alert">{BILL_SETUP_MESSAGE}</p>}
+    {error && <p role="alert">{error}</p>}{success && <p role="status">{success}</p>}
+    <footer>
+      <button className="primary-button" type="submit" disabled={busy || !dirty || !selected || !state.available}>{busy ? 'Đang lưu…' : 'Lưu KPI chi nhánh'}</button>
+      <button className="secondary-button" type="button" disabled={busy || !dirty} onClick={() => { setTarget(targetText(branchId, month)); setDirty(false); setError(''); setSuccess('') }}>Bỏ thay đổi</button>
+      {!state.available && <button className="secondary-button" type="button" onClick={() => void refreshBillSettings(user, true)}>Tải lại</button>}
+      {dirty && <small>Lưu hoặc bỏ thay đổi trước khi chuyển chi nhánh, tháng.</small>}
+    </footer>
+  </form>
+}

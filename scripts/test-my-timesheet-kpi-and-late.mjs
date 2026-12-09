@@ -6,7 +6,8 @@ async function loadPureFunctions(relativeUrl, names) {
   let source = await readFile(new URL(relativeUrl, import.meta.url), 'utf8')
   source = source.replace(/^import .*$/gm, '')
   source = source.replace(/^export /gm, '')
-  source = `const configuredProductPrice = (_id, fallback) => fallback\nconst supabase = null\n${source}`
+  const billSource = (await readFile(new URL('../src/lib/billCommission.ts', import.meta.url), 'utf8')).replace(/^export /gm, '')
+  source = `${billSource}\nconst configuredProductPrice = (_id, fallback) => fallback\nconst supabase = null\n${source}`
   source += `\nexport { ${names.join(', ')} }\n`
   const compiled = await transform(source, { loader: 'ts', format: 'esm', target: 'es2022' })
   return import(`data:text/javascript;base64,${Buffer.from(compiled.code).toString('base64')}`)

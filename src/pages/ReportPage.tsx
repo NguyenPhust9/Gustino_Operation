@@ -1,3 +1,5 @@
+import { branchBillTarget, calculateBillCommissions, usesBillCommission } from '../lib/billCommission'
+import { useKpiSettingsRevision } from '../components/KpiConfigurationBoundary'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { buildOperationalReportPatch, mergeBagSalesIntoReportState } from '../lib/reportSync'
 import { DEFAULT_REVENUE_TARGET, dailyKpiBonus, employeeKpiKey, employeePeriodRevenueTarget, employeeRevenueTarget, fetchEmployeeKpiTargets, kpiRank, productSaleValues, summarizeEmployeeBagSales } from '../lib/commission'
@@ -216,6 +218,7 @@ interface ReportLedgerData {
 }
 
 export function ReportPage({ user, movements, onRefresh }: Props) {
+  const kpiRevision = useKpiSettingsRevision()
   const infographicRef = useRef<HTMLDivElement>(null)
   const n8nDayPosterRef = useRef<HTMLDivElement>(null)
   const n8nShiftOnePosterRef = useRef<HTMLDivElement>(null)
@@ -416,7 +419,7 @@ if (!client) {
 
   const dailyReport = useMemo(
     () => buildDailyReport(user, movements, bagSessions, bagAllocations, shiftRegistrations, attendanceRecords, salesReceipts, businessDate, employeeKpiTargets),
-    [user, movements, bagSessions, bagAllocations, shiftRegistrations, attendanceRecords, salesReceipts, businessDate, employeeKpiTargets],
+    [user, movements, bagSessions, bagAllocations, shiftRegistrations, attendanceRecords, salesReceipts, businessDate, employeeKpiTargets, kpiRevision],
   )
   /**
    * Ca cần chốt là ca VỪA bàn giao, không phải ca có sequence lớn nhất mà mình
@@ -464,8 +467,9 @@ const hasShiftOne = bagSessions.some((item) => item.sequence === 1)
       scopedReceipts,
       businessDate,
       employeeKpiTargets,
+      salesReceipts,
     )
-  }, [reportScope, selectedShift, bagSessions, dailyReport, user, movements, bagAllocations, shiftRegistrations, attendanceRecords, salesReceipts, businessDate, employeeKpiTargets])
+  }, [reportScope, selectedShift, bagSessions, dailyReport, user, movements, bagAllocations, shiftRegistrations, attendanceRecords, salesReceipts, businessDate, employeeKpiTargets, kpiRevision])
   function reportModelForScope(scope: ReportScope) {
     if (scope === 'day') return dailyReport
     const session = bagSessions.find((item) => item.sequence === (scope === 'shift-1' ? 1 : 2))
@@ -481,6 +485,7 @@ const hasShiftOne = bagSessions.some((item) => item.sequence === 1)
       salesReceipts.filter((item) => timestampInScopeWindow(item.createdAt, scopeWindow)),
       businessDate,
       employeeKpiTargets,
+      salesReceipts,
     )
   }
   const reportScopeLabel = reportScope === 'day' ? 'Tổng ngày' : reportScope === 'shift-1' ? 'Ca 1' : 'Ca 2'
@@ -634,6 +639,7 @@ const hasShiftOne = bagSessions.some((item) => item.sequence === 1)
         freshLedger.receipts,
         businessDate,
         employeeKpiTargets,
+        freshLedger.receipts,
       )
       const freshShiftReportEntry = freshSnapshot?.payload.shiftReports?.[freshLeaderShiftSession.id]
       const freshIsSecondShiftFinalization = freshLeaderShiftSession.sequence === 2
@@ -661,6 +667,7 @@ const hasShiftOne = bagSessions.some((item) => item.sequence === 1)
         freshLedger.receipts.filter((item) => timestampInScopeWindow(item.createdAt, freshScopeWindow)),
         businessDate,
         employeeKpiTargets,
+        freshLedger.receipts,
       )
       const shiftEntry = {
         shiftId: freshLeaderShiftSession.id,
@@ -1149,6 +1156,7 @@ function buildDailyReport(
   receipts: SalesReceipt[],
   businessDate: string,
   employeeKpiTargets: Record<string, number>,
+  allDayReceipts: SalesReceipt[] = receipts,
 ): DailyReportModel {
   const branchName = configuredBranchName(user.branchId) || user.branchId
   const todayMovements = movements.filter((item) => item.branchId === user.branchId && item.shiftDate === businessDate)
@@ -1169,7 +1177,7 @@ function buildDailyReport(
   )
   const todayReceipts = receipts.filter((item) => item.branchId === user.branchId && item.businessDate === businessDate)
   const productRows = mergeReceiptProductRows(buildProductReportRows(todayAllocations), todayReceipts)
-  const employeeRows = buildEmployeeRows(todayAllocations, todayRegistrations, todayAttendanceRecords, todayReceipts, employeeKpiTargets, businessDate)
+  const employeeRows = buildEmployeeRows(todayAllocations, todayRegistrations, todayAttendanceRecords, todayReceipts, employeeKpiTargets, businessDate, allDayReceipts)
   const batchRows = buildBatchRows(todayMovements)
   const inboundRows = groupProductQuantities(todayMovements.filter((item) => item.type === 'inbound'))
   const packingRows = groupProductQuantities(todayMovements.filter((item) => item.type === 'packing_in'))
@@ -1190,11 +1198,13 @@ const totalDamaged = productRows.reduce((sum, item) => sum + item.damaged, 0)
   const averageEmployeeKpi = employeeRows.length
     ? Math.round(employeeRows.reduce((sum, row) => sum + row.kpi, 0) / employeeRows.length)
     : 0
-  const teamTarget = Math.max(
+  const billMode = usesBillCommission(user.branchId, businessDate)
+  const branchRevenue = allDayReceipts.filter((bill) => bill.branchId === user.branchId && bill.businessDate === businessDate).reduce((sum, bill) => sum + bill.totalAmount, 0)
+  const teamTarget = billMode ? branchBillTarget(user.branchId, businessDate) : Math.max(
     DEFAULT_REVENUE_TARGET,
     employeeRows.reduce((sum, row) => sum + row.targetRevenue, 0) || Math.max(1, employeeRows.length) * DEFAULT_REVENUE_TARGET,
   )
-  const teamKpi = Math.min(100, Math.round(totalRevenue / teamTarget * 100))
+  const teamKpi = teamTarget > 0 ? Math.min(100, Math.round((billMode ? branchRevenue : totalRevenue) / teamTarget * 100)) : 0
   // Xếp loại LUÔN theo KPI (không hiện "thiếu dữ liệu"): ưu tiên KPI nhân viên trung bình, fallback KPI đội theo doanh thu.
   const kpiScore = employeeRows.length ? Math.max(teamKpi, averageEmployeeKpi) : teamKpi
   const grade = kpiScore >= 90 ? 'Xuất sắc' : kpiScore >= 70 ? 'Ổn định' : kpiScore >= 40 ? 'Cần cải thiện' : 'Cần cố gắng'
@@ -1208,6 +1218,7 @@ const totalDamaged = productRows.reduce((sum, item) => sum + item.damaged, 0)
     openShiftCount > 0 ? `Còn ${openShiftCount} ca bàn giao quầy đang mở.` : '',
   ].filter(Boolean)
   const warnings = [
+    billMode && !teamTarget ? 'Chưa thiết lập KPI chi nhánh cho tháng này; chưa có hoa hồng bill.' : '',
     !todayMovements.length && !todayAllocations.length && !todayReceipts.length ? 'Chưa thấy phát sinh kho hoặc POS trong ngày này.' : '',
     !batchRows.length ? 'Chưa có mẻ chế biến, hãy kiểm tra lại nếu hôm nay có làm hàng.' : '',
     !inboundRows.length ? 'Chưa có phiếu nhập đầu ngày.' : '',
@@ -1426,6 +1437,7 @@ function buildEmployeeRows(
   receipts: SalesReceipt[],
   employeeKpiTargets: Record<string, number>,
   businessDate: string,
+  allDayReceipts: SalesReceipt[] = receipts,
 ): EmployeeReportRow[] {
   const rows = new Map<string, EmployeeReportRow & { productMap: Map<string, EmployeeProductRow> }>()
   const registrationByEmployee = new Map(registrations.map((item) => [item.userId, item]))
@@ -1582,14 +1594,30 @@ const productRow = current.productMap.get(allocation.productId) || {
     })
   })
 
+  const billCommissions = calculateBillCommissions(allDayReceipts)
+  const scopedIds = new Set(receipts.map((bill) => bill.id))
+  const receiptOwnerKeys = new Map(receipts.map((bill) => [bill.id, `${bill.branchId}|${bill.sellerId || bill.sellerKey || normalizeName(bill.sellerName)}`]))
+  rows.forEach((row) => {
+    const branchId = row.key.split('|')[0]
+    if (!usesBillCommission(branchId, businessDate)) return
+    const ownBills = billCommissions.filter((bill) => bill.businessDate === businessDate && receiptOwnerKeys.get(bill.id) === row.key && scopedIds.has(bill.id))
+    row.commission = ownBills.reduce((sum, bill) => sum + bill.commission, 0)
+    row.achievedCommission = ownBills.some((bill) => bill.qualified)
+    row.targetRevenue = branchBillTarget(branchId, businessDate)
+    row.revenue = ownBills.reduce((sum, bill) => sum + bill.totalAmount, 0)
+    const fullDayRevenue = billCommissions.find((bill) => bill.branchId === branchId && bill.businessDate === businessDate)?.branchRevenue || 0
+    row.kpi = row.targetRevenue > 0 ? fullDayRevenue / row.targetRevenue * 100 : 0
+    row.rank = kpiRank(row.kpi)
+  })
+
   // Người bán POS/nhận túi luôn được giữ, KHÔNG phụ thuộc đăng ký ca (BUG-082/BUG-111):
   // nhân viên bán hàng nhưng quên đăng ký ca vẫn phải có tên trong báo cáo.
   // Bộ lọc duy nhất là có phát sinh bán hàng thật (`hasSalesActivity`).
   return Array.from(rows.values())
     .map(({ productMap, ...row }) => ({
       ...row,
-      kpi: Math.min(200, Math.round(row.revenue / Math.max(1, row.targetRevenue) * 100)),
-      rank: kpiRank(row.revenue / Math.max(1, row.targetRevenue) * 100),
+      kpi: usesBillCommission(row.key.split('|')[0], businessDate) ? row.kpi : Math.min(200, Math.round(row.revenue / Math.max(1, row.targetRevenue) * 100)),
+      rank: usesBillCommission(row.key.split('|')[0], businessDate) ? row.rank : kpiRank(row.revenue / Math.max(1, row.targetRevenue) * 100),
       products: Array.from(productMap.values()).sort((a, b) => b.issued - a.issued),
     }))
     .filter(hasSalesActivity)

@@ -70,7 +70,7 @@ export async function buildDailyKpiWorkbook(input: DailyKpiWorkbookInput) {
   sheet.getCell('E2').value = input.branchLabel
   sheet.getCell('F2').value = 'Tổng doanh thu'
   sheet.getCell('G2').value = totalRevenue
-  sheet.getCell('J2').value = 'Tổng thưởng ngày'
+  sheet.getCell('J2').value = 'Tổng hoa hồng / thưởng'
   sheet.getCell('K2').value = totalBonus
   sheet.getCell('A3').value = 'Nhân viên'
   sheet.getCell('B3').value = input.employeeLabel
@@ -94,7 +94,7 @@ export async function buildDailyKpiWorkbook(input: DailyKpiWorkbookInput) {
 
   sheet.getRow(4).values = [
     'Ngày', 'Mã nhân viên', 'Nhân viên', 'Mã chi nhánh', 'Chi nhánh', 'Vị trí',
-    'Giờ công', 'Doanh thu ngày', 'KPI ngày', '% đạt', 'Hạng', 'Thưởng ngày',
+    'Giờ công', 'Doanh thu ngày', 'Mốc KPI', '% đạt', 'Hạng', 'Hoa hồng / thưởng ngày',
   ]
   sheet.getRow(4).height = 26
   sheet.getRow(4).font = { bold: true, color: { argb: 'FFFFFFFF' } }

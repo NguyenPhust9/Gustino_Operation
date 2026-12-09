@@ -1,0 +1,20 @@
+.kpi-settings { margin: 16px 0 24px; padding: 22px; border: 1px solid #dce3e8; border-radius: 14px; background: #f8fafb; color: #243440; }
+.kpi-settings header h3 { margin: 0 0 6px; font-size: 20px; }
+.kpi-settings header p, .kpi-settings-note { margin: 6px 0 16px; color: #526474; line-height: 1.55; }
+.kpi-settings label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; min-width: 0; }
+.kpi-settings-branch { max-width: 340px; margin-bottom: 20px; }
+.kpi-settings select, .kpi-settings input { box-sizing: border-box; width: 100%; min-height: 44px; border: 1px solid #aab8c4; border-radius: 7px; padding: 10px 12px; background: white; color: #192c38; font: inherit; }
+.kpi-settings :is(input,select,button):focus-visible { outline: 3px solid #78b7cf; outline-offset: 2px; }
+.kpi-settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.kpi-settings fieldset { min-width: 0; margin: 0; padding: 16px; border: 1px solid #dce3e8; border-radius: 10px; background: white; display: grid; gap: 14px; }
+.kpi-settings legend { padding: 0 6px; font-weight: 700; }
+.kpi-money-input { display: flex; position: relative; }
+.kpi-money-input input { padding-right: 32px; font-variant-numeric: tabular-nums; }
+.kpi-money-input > span { position: absolute; right: 12px; top: 12px; color: #61717b; }
+.kpi-settings small { color: #526474; font-weight: 400; }
+.kpi-settings footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.kpi-settings-error { color: #a11f2d; }
+.kpi-settings-success { color: #14633b; }
+.kpi-settings table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 14px; }
+.kpi-settings th, .kpi-settings td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #dce3e8; }
+@media (max-width: 800px) { .kpi-settings { padding: 14px; } .kpi-settings-grid { grid-template-columns: 1fr; } }

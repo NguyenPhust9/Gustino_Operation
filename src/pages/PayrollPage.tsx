@@ -1,3 +1,4 @@
+import { useKpiSettingsRevision } from '../components/KpiConfigurationBoundary'
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react'
 import { buildAttendanceReport, fetchAttendanceRecords, fetchEmployees, fetchShiftRegistrations, permittedBranchIds } from '../lib/attendance'
 import { useConfiguredBranches } from '../lib/branches'
@@ -19,6 +20,7 @@ const EMPTY_DRAFT: Draft = {
 }
 
 export function PayrollPage({ user }: { user: AppUser }) {
+  const kpiRevision = useKpiSettingsRevision()
   const branches = useConfiguredBranches({ user })
   const [period, setPeriod] = useState(() => localDateKey().slice(0, 7))
   const [branchId, setBranchId] = useState('')
@@ -84,7 +86,7 @@ export function PayrollPage({ user }: { user: AppUser }) {
       setLoading(false)
     })
     return () => { active = false }
-  }, [user.id, period, allowedBranchIds.join('|')])
+  }, [user.id, period, allowedBranchIds.join('|'), kpiRevision])
 
   const allRows = useMemo(() => employees
     .map((employee) => ({
@@ -281,7 +283,7 @@ export function PayrollPage({ user }: { user: AppUser }) {
           <MoneyInput label="Lương 1 ngày công" field="dailyRate" draft={draft} setDraft={setDraft} />
           <MoneyInput label="Lương theo ngày công tính lương" field="workdaySalary" draft={draft} setDraft={setDraft} />
           <label className="payslip-input">Số giờ làm thêm <span>{selected.sources.overtimeHours ? 'Từ chấm công · Admin có thể sửa' : 'Admin nhập'}</span><input type="number" min="0" step="0.01" value={draft.overtimeHours} onChange={(event) => setDraft((value) => ({ ...value, overtimeHours: cleanDecimal(event.target.value) }))} placeholder="Chưa có dữ liệu" /></label>
-          <MoneyInput label="Thưởng KPI" field="kpiBonus" draft={draft} setDraft={setDraft} fromSystem={selected.sources.kpiBonus} />
+          <MoneyInput label="Hoa hồng / thưởng KPI" field="kpiBonus" draft={draft} setDraft={setDraft} fromSystem={selected.sources.kpiBonus} />
           <MoneyInput label="Lương thực lãnh" field="netSalary" draft={draft} setDraft={setDraft} prominent />
           <label className="payslip-input payslip-note">Ghi chú<textarea value={draft.note} onChange={(event) => setDraft((value) => ({ ...value, note: event.target.value }))} placeholder="Ghi chú cho kỳ lương này" /></label>
         </div>
@@ -325,7 +327,7 @@ function buildPayslipRow(employee: EmployeeProfile, entries: PayrollEntry[], con
       dailyRate: entry?.dailyRate ?? null,
       workdaySalary: entry?.workdaySalary ?? null,
       overtimeHours: attendance ? attendance.overtimeHours : entry?.overtimeHours ?? null,
-      kpiBonus: Object.hasOwn(kpiByEmployee, employee.id) ? kpiByEmployee[employee.id] : entry?.kpiBonus ?? null,
+      kpiBonus: entry?.publishedAt ? entry.kpiBonus : Object.hasOwn(kpiByEmployee, employee.id) ? kpiByEmployee[employee.id] : entry?.kpiBonus ?? null,
       netSalary: entry?.netSalary ?? null,
     },
     sources: {
@@ -334,7 +336,7 @@ function buildPayslipRow(employee: EmployeeProfile, entries: PayrollEntry[], con
       attendanceAllowance: entry?.attendanceAllowance == null && Boolean(config?.attendanceAllowance),
       mealTransportAllowance: entry?.mealTransportAllowance == null && Boolean(config?.mealTransportAllowance),
       overtimeHours: Boolean(attendance),
-      kpiBonus: Object.hasOwn(kpiByEmployee, employee.id),
+      kpiBonus: !entry?.publishedAt && Object.hasOwn(kpiByEmployee, employee.id),
     },
   }
 }

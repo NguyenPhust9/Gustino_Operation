@@ -114,7 +114,7 @@ export async function buildKpiEvidenceWorkbook(input: KpiEvidenceWorkbookInput) 
   setSummaryPair(monthlySheet, 'A2', 'B2', 'Kỳ dữ liệu', periodLabel)
   setSummaryPair(monthlySheet, 'D2', 'E2', 'Phân loại', classificationLabel)
   setSummaryPair(monthlySheet, 'G2', 'H2', 'Tổng doanh thu', input.summaryRows.reduce((sum, row) => sum + row.revenue, 0), true)
-  setSummaryPair(monthlySheet, 'J2', 'K2', 'Tổng thưởng KPI', input.summaryRows.reduce((sum, row) => sum + row.reward, 0), true)
+  setSummaryPair(monthlySheet, 'J2', 'K2', 'Tổng hoa hồng / thưởng', input.summaryRows.reduce((sum, row) => sum + row.reward, 0), true)
   setSummaryPair(monthlySheet, 'A3', 'B3', 'Chi nhánh', branchLabel)
   setSummaryPair(monthlySheet, 'D3', 'E3', 'Nhân viên', employeeLabel)
   setSummaryPair(monthlySheet, 'G3', 'H3', 'Số nhân viên', input.summaryRows.length)
@@ -122,7 +122,7 @@ export async function buildKpiEvidenceWorkbook(input: KpiEvidenceWorkbookInput) 
   monthlySheet.getCell('K3').numFmt = 'dd/mm/yyyy hh:mm'
   setHeader(monthlySheet, 5, [
     'Hạng', 'Nhân viên', 'Chi nhánh', 'Vai trò', 'Số ca', 'Sản lượng',
-    'Doanh thu tháng', 'KPI tháng', '% đạt', 'Xếp loại', 'Thưởng KPI',
+    'Doanh thu tháng', 'KPI tháng', '% đạt', 'Xếp loại', 'Hoa hồng / thưởng',
     'Số nguồn', 'Doanh thu đối chiếu', 'Chênh lệch', 'Kết quả', '', '',
   ])
 
@@ -194,12 +194,12 @@ export async function buildKpiEvidenceWorkbook(input: KpiEvidenceWorkbookInput) 
   ]
   applyTitle(dailySheet, 'THI ĐUA THEO NGÀY · TỪNG NHÂN VIÊN', 14)
   setSummaryPair(dailySheet, 'A2', 'B2', 'Tổng doanh thu', dailyGroups.reduce((sum, row) => sum + row.revenue, 0), true)
-  setSummaryPair(dailySheet, 'D2', 'E2', 'Tổng thưởng ngày', dailyGroups.reduce((sum, row) => sum + row.dailyBonus, 0), true)
+  setSummaryPair(dailySheet, 'D2', 'E2', 'Tổng hoa hồng / thưởng', dailyGroups.reduce((sum, row) => sum + row.dailyBonus, 0), true)
   setSummaryPair(dailySheet, 'G2', 'H2', 'Số nhân viên-ngày', dailyGroups.length)
   setSummaryPair(dailySheet, 'J2', 'K2', 'Kỳ dữ liệu', periodLabel)
   setHeader(dailySheet, 4, [
     'Ngày', 'Nhân viên', 'Chi nhánh', 'Vị trí', 'Giờ công', 'Sản lượng',
-    'Số nguồn', 'Doanh thu ngày', 'KPI ngày', '% đạt', 'Hạng', 'Thưởng ngày', '', '',
+    'Số nguồn', 'Doanh thu ngày', 'Mốc KPI', '% đạt', 'Hạng', 'Hoa hồng / thưởng ngày', '', '',
   ])
   dailyGroups.forEach((row) => {
     const sheetRow = dailySheet.addRow({ ...row, date: excelDate(row.date), progress: row.progress / 100 })

@@ -1,3 +1,7 @@
+import { fetchMyBillReward, getBillSettingsSnapshot } from '../lib/billCommissionSettings'
+import { getKpiSettingsSnapshot, kpiSettingsScope } from '../lib/kpiSettings'
+import { BILL_COMMISSION_START, usesBillCommission } from '../lib/billCommission'
+import { useKpiSettingsRevision } from '../components/KpiConfigurationBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AppUser, WorkShift } from '../types'
 import { localDateKey } from '../lib/dates'
@@ -16,7 +20,7 @@ import {
 
 // Trang Xem công (#my-timesheet): nhân viên xem tháng này mình làm những ngày nào,
 // mỗi ngày mấy giờ — dạng lịch tháng bấm từng ngày, ưu tiên màn hình điện thoại.
-// Chỉ đọc dữ liệu của CHÍNH MÌNH; Thưởng KPI là đúng cột thưởng ngày/tuần của bảng Thi đua.
+// Thu nhập của chính mình: RPC hoa hồng bill và công thức thưởng cho kỳ cũ.
 
 interface Props {
   user: AppUser
@@ -76,47 +80,80 @@ function formatWorkDate(value: string) {
 }
 
 export function MyTimesheetPage({ user }: Props) {
+  const kpiRevision = useKpiSettingsRevision()
   const todayKey = localDateKey()
   const [month, setMonth] = useState(() => todayKey.slice(0, 7))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [rows, setRows] = useState<AttendanceDetailRow[]>([])
   const [kpiReward, setKpiReward] = useState<PersonalKpiRewardSummary>(EMPTY_KPI_REWARD)
+  const [rewardError, setRewardError] = useState('')
+  const [rewardLoading, setRewardLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState(todayKey)
   const [showLateDetails, setShowLateDetails] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
-    try {
-      const { from, to } = monthBounds(month)
-      // Mọi lệnh đọc phải có hạn chót cứng: supabase-js không tự timeout, một
-      // request treo sẽ giữ màn hình ở "Đang tải…" vĩnh viễn (BUG-106/§36).
-      const canEarnKpi = user.role === 'staff' || user.role === 'shift_leader' || Boolean(user.canRoamBranches)
-      const kpiBranchIds = user.canRoamBranches ? permittedBranchIds(user) : [user.branchId]
-      const [workShifts, registrations, records, rewardSources] = await Promise.all([
-        withAttendanceReadDeadline(() => fetchWorkShifts(user), 'khung ca').catch(() => [] as WorkShift[]),
-        withAttendanceReadDeadline(() => fetchShiftRegistrations(user, { userId: user.id, from, to }), 'ca đã đăng ký'),
-        withAttendanceReadDeadline(() => fetchAttendanceRecords(user, { userId: user.id, from, to }), 'công đã chấm'),
-        canEarnKpi
-          ? Promise.all([
-              withAttendanceReadDeadline(() => fetchBagAllocations(user, user.canRoamBranches ? {} : { branchId: user.branchId }), 'doanh thu phát túi'),
-              withAttendanceReadDeadline(() => fetchSalesReceiptsRange(user, { branchIds: kpiBranchIds, from, to }), 'doanh thu POS'),
-            ])
-          : Promise.resolve(null),
-      ])
-      const grace = new Map(workShifts.map((shift) => [shift.id, shift.graceMinutes]))
-      setRows(buildAttendanceDetailRows(registrations, records, grace)
-        .filter((row) => row.userId === user.id))
-      setKpiReward(rewardSources
-        ? calculatePersonalKpiReward(user, rewardSources[0], rewardSources[1], from, to)
-        : EMPTY_KPI_REWARD)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu công.')
-    } finally {
-      setLoading(false)
+    setRewardLoading(true)
+    setRewardError('')
+    const { from, to } = monthBounds(month)
+    // A commission failure must not discard attendance or keep its calendar loading.
+    const loadAttendance = async () => {
+      try {
+        const [workShifts, registrations, records] = await Promise.all([
+          withAttendanceReadDeadline(() => fetchWorkShifts(user), 'khung ca').catch(() => [] as WorkShift[]),
+          withAttendanceReadDeadline(() => fetchShiftRegistrations(user, { userId: user.id, from, to }), 'ca đã đăng ký'),
+          withAttendanceReadDeadline(() => fetchAttendanceRecords(user, { userId: user.id, from, to }), 'công đã chấm'),
+        ])
+        const grace = new Map(workShifts.map((shift) => [shift.id, shift.graceMinutes]))
+        setRows(buildAttendanceDetailRows(registrations, records, grace).filter((row) => row.userId === user.id))
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu công.')
+      } finally {
+        setLoading(false)
+      }
     }
-  }, [user, month])
+    const loadReward = async () => {
+      try {
+        // Mọi lệnh đọc phải có hạn chót cứng: supabase-js không tự timeout, một
+        // request treo sẽ giữ màn hình ở "Đang tải…" vĩnh viễn (BUG-106/§36).
+        const canEarnKpi = user.role === 'staff' || user.role === 'shift_leader' || user.role === 'cashier' || Boolean(user.canRoamBranches)
+        const kpiBranchIds = user.canRoamBranches ? permittedBranchIds(user) : [user.branchId]
+        const billMode = kpiBranchIds.every((id) => usesBillCommission(id, from))
+        if (canEarnKpi && !billMode) {
+          const scope = kpiSettingsScope(user)
+          const position = getKpiSettingsSnapshot()
+          const bill = getBillSettingsSnapshot()
+          if (position.scope !== scope || !position.loaded) throw new Error(position.error || 'Đang tải cấu hình KPI. Vui lòng thử lại sau.')
+          if (from >= BILL_COMMISSION_START && (bill.scope !== scope || !bill.loaded || !bill.available)) {
+            throw new Error(bill.error || 'Chưa tải được cấu hình hoa hồng bill. Vui lòng thử lại sau.')
+          }
+        }
+        const [rewardSources, billReward] = await Promise.all([
+          canEarnKpi && !billMode
+            ? Promise.all([
+                withAttendanceReadDeadline(() => fetchBagAllocations(user, user.canRoamBranches ? {} : { branchId: user.branchId }), 'doanh thu phát túi'),
+                withAttendanceReadDeadline(() => fetchSalesReceiptsRange(user, { branchIds: kpiBranchIds, from, to }), 'doanh thu POS'),
+              ])
+            : Promise.resolve(null),
+          canEarnKpi && from >= BILL_COMMISSION_START
+            ? withAttendanceReadDeadline(() => fetchMyBillReward(user, from, to), 'hoa hồng bill')
+            : Promise.resolve(EMPTY_KPI_REWARD),
+        ])
+        const legacyReward = rewardSources
+          ? calculatePersonalKpiReward(user, rewardSources[0], rewardSources[1].filter((receipt) => !usesBillCommission(receipt.branchId, receipt.businessDate)), from, to)
+          : EMPTY_KPI_REWARD
+        setKpiReward({ ...legacyReward, revenue: legacyReward.revenue + billReward.revenue,
+          reward: legacyReward.reward + billReward.reward, achievedDays: legacyReward.achievedDays + billReward.achievedDays })
+      } catch (reason) {
+        setRewardError(reason instanceof Error ? reason.message : 'Không thể tải hoa hồng/KPI.')
+      } finally {
+        setRewardLoading(false)
+      }
+    }
+    await Promise.all([loadAttendance(), loadReward()])
+  }, [user, month, kpiRevision])
 
   useEffect(() => { void load() }, [load])
 
@@ -215,11 +252,12 @@ export function MyTimesheetPage({ user }: Props) {
         <article><small>Ngày có làm</small><strong>{summary.daysWorked}</strong></article>
         <article><small>Ngày công</small><strong>{summary.workDays}</strong></article>
         <article><small>Số ca</small><strong>{summary.shifts}</strong></article>
-        {(user.role === 'staff' || user.role === 'shift_leader') && (
-          <article className={kpiReward.reward > 0 ? 'earned' : ''}>
-            <small>Thưởng KPI</small>
-            <strong>{formatMoney(kpiReward.reward)}</strong>
-            <span>Thưởng ngày/tuần đã đạt</span>
+        {(user.role === 'staff' || user.role === 'shift_leader' || user.role === 'cashier') && (
+          <article className={!rewardError && !rewardLoading && kpiReward.reward > 0 ? 'earned' : ''}>
+            <small>{usesBillCommission(user.branchId, `${month}-01`) ? 'Hoa hồng bill' : 'Thưởng KPI'}</small>
+            <strong>{rewardError || rewardLoading ? '—' : formatMoney(kpiReward.reward)}</strong>
+            <span>{rewardLoading ? 'Đang tải hoa hồng/KPI…' : rewardError || (usesBillCommission(user.branchId, `${month}-01`) ? 'Bill trong ngày chi nhánh đạt KPI' : 'Thưởng ngày/tuần đã đạt')}</span>
+            {rewardError && <button type="button" onClick={() => void load()}>Thử lại hoa hồng</button>}
           </article>
         )}
         <button

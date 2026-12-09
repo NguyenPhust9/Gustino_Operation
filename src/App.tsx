@@ -20,6 +20,7 @@ import { applyLanguageToDocument, useLang } from './lib/i18n'
 import { CapyLoadingWindow } from './components/GlobalLoadingOverlay'
 import { LazyRouteErrorBoundary } from './components/LazyRouteErrorBoundary'
 import { lazyWithReload } from './lib/lazyRoute'
+import { KpiConfigurationBoundary } from './components/KpiConfigurationBoundary'
 
 const InventoryPage = lazyWithReload(() => import('./pages/InventoryPage').then((module) => ({ default: module.InventoryPage })))
 const ReportPage = lazyWithReload(() => import('./pages/ReportPage').then((module) => ({ default: module.ReportPage })))
@@ -533,6 +534,7 @@ function App() {
 
   return (
     <AppShell user={user} page={page} currentSection={mgmtSection} onNavigate={navigate} onLogout={logout}>
+      <KpiConfigurationBoundary user={user} required={['manager-payroll', 'report'].includes(page)}>
       <div key={page} className="page-transition">
         <LazyRouteErrorBoundary key={page}>
           <Suspense fallback={<PageLoadFallback />}>
@@ -581,6 +583,7 @@ function App() {
           </Suspense>
         </LazyRouteErrorBoundary>
       </div>
+      </KpiConfigurationBoundary>
     </AppShell>
   )
 }

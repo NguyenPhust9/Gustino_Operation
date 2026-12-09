@@ -3,6 +3,7 @@ import { configuredProductPrice } from './constants'
 import { shouldUseLanApi, supabase } from './supabase'
 import type { AppUser, BagAllocation, CommissionRule, EmploymentType, Role } from '../types'
 import type { SalesReceipt } from './salesReceipts'
+import { calculateBillCommissions, summarizeBillCommissions, usesBillCommission } from './billCommission'
 
 export const DEFAULT_REVENUE_TARGET = 2000000
 export const DEFAULT_COMMISSION_RATE = 2
@@ -38,6 +39,22 @@ export const BRANCH_MONTHLY_KPI_TOTALS: Record<string, number> = {
   'lotte-2310': 58760000,
 }
 
+// Server-backed overrides; defaults above remain unchanged for unconfigured branches.
+let configuredPositionKpis: PositionKpiFormula[] = []
+
+export function setConfiguredPositionKpis(rows: PositionKpiFormula[]) {
+  configuredPositionKpis = rows.map((row) => ({ ...row }))
+}
+
+export function branchPositionKpis(branchId: string): PositionKpiFormula[] {
+  return (['pg_part_time', 'pg_full_time', 'shift_leader'] as const).map((position) => ({
+    ...(configuredPositionKpis.find((row) => row.branchId === branchId && row.position === position)
+      || POSITION_KPI_FORMULAS.find((row) => row.branchId === branchId && row.position === position)
+      || POSITION_KPI_FORMULAS.find((row) => row.branchId === 'gold-coast' && row.position === position)!),
+    branchId,
+  }))
+}
+
 export function positionKpiKey(role?: Role, employmentType?: EmploymentType, positionTitle = ''): KpiPositionKey {
   const title = positionTitle.toLocaleLowerCase('vi')
   if (role === 'shift_leader' || employmentType === 'leader' || title.includes('ca trưởng') || title.includes('ca phó')) {
@@ -54,7 +71,8 @@ export function positionKpiFormula(
   positionTitle = '',
 ) {
   const position = positionKpiKey(role, employmentType, positionTitle)
-  return POSITION_KPI_FORMULAS.find((item) => item.branchId === branchId && item.position === position)
+  return configuredPositionKpis.find((item) => item.branchId === branchId && item.position === position)
+    || POSITION_KPI_FORMULAS.find((item) => item.branchId === branchId && item.position === position)
     || POSITION_KPI_FORMULAS.find((item) => item.branchId === 'gold-coast' && item.position === position)
 }
 
@@ -141,9 +159,9 @@ export interface PersonalKpiRewardSummary {
 }
 
 /**
- * Tính đúng phần đang hiển thị ở cột "Thưởng KPI": thưởng ngày + thưởng tuần,
- * không cộng thưởng tháng. Dữ liệu luôn được khóa lại theo chính tài khoản để
- * cả LAN (trả dữ liệu chi nhánh) và Supabase (RLS trả dữ liệu cá nhân) cho cùng kết quả.
+ * Thưởng cá nhân kỳ cũ; từ tháng áp dụng chính sách bill, chỉ cộng hoa hồng bill.
+ * Caller quản lý phải cung cấp đủ bill cả chi nhánh/ngày để xét đạt KPI.
+ * Màn nhân viên dùng RPC riêng, không suy ra KPI chi nhánh từ bill cá nhân.
  */
 export function calculatePersonalKpiReward(
   user: Pick<AppUser, 'id' | 'name' | 'role' | 'branchId' | 'canRoamBranches' | 'employmentType' | 'positionTitle'>,
@@ -153,6 +171,9 @@ export function calculatePersonalKpiReward(
   to: string,
 ): PersonalKpiRewardSummary {
   const dailyRevenue = new Map<string, number>()
+  // Branch-wide context must be supplied before filtering by seller.
+  const billReward = summarizeBillCommissions(calculateBillCommissions(receipts)
+    .filter((bill) => bill.sellerId === user.id && bill.businessDate >= from && bill.businessDate <= to))
   const matchesName = (value: string) => normalizeName(value) === normalizeName(user.name)
   const inRange = (date: string) => date >= from && date <= to
   const addRevenue = (date: string, revenue: number) => {
@@ -161,6 +182,7 @@ export function calculatePersonalKpiReward(
   }
 
   allocations.forEach((allocation) => {
+    if (usesBillCommission(allocation.branchId, allocation.businessDate || allocation.settledAt?.slice(0, 10) || allocation.issuedAt.slice(0, 10))) return
     if (!user.canRoamBranches && allocation.branchId !== user.branchId) return
     if (allocation.employeeId ? allocation.employeeId !== user.id : !matchesName(allocation.employeeName)) return
     const date = allocation.businessDate || allocation.settledAt?.slice(0, 10) || allocation.issuedAt.slice(0, 10)
@@ -169,6 +191,7 @@ export function calculatePersonalKpiReward(
   })
 
   receipts.forEach((receipt) => {
+    if (usesBillCommission(receipt.branchId, receipt.businessDate)) return
     if (!user.canRoamBranches && receipt.branchId !== user.branchId) return
     if (receipt.sellerId ? receipt.sellerId !== user.id : !matchesName(receipt.sellerName)) return
     // Dòng đã gắn allocation đã được tính ở trên; chỉ cộng POS trực tiếp để
@@ -202,11 +225,11 @@ export function calculatePersonalKpiReward(
   let weeklyBonus = 0
   weeks.forEach((days) => { weeklyBonus += weeklyKpiBonus(days, days) })
   return {
-    revenue: Array.from(dailyRevenue.values()).reduce((sum, value) => sum + value, 0),
+    revenue: Array.from(dailyRevenue.values()).reduce((sum, value) => sum + value, 0) + billReward.revenue,
     dailyBonus,
     weeklyBonus,
-    reward: dailyBonus + weeklyBonus,
-    achievedDays,
+    reward: dailyBonus + weeklyBonus + billReward.reward,
+    achievedDays: achievedDays + billReward.achievedDays,
   }
 }
 

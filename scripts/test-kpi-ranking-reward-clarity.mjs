@@ -11,10 +11,11 @@ assert.match(admin, /Xếp hạng doanh thu/)
 // 07/08/2026: bỏ đoạn văn giải thích ở tiêu đề bảng. Ý "top doanh thu KHÔNG
 // tự sinh thưởng" vẫn phải hiện ở chỗ đọc được nhanh hơn: thẻ tổng Thưởng KPI
 // và dòng phụ của chính ô thưởng từng người.
-assert.match(admin, /Chỉ phát sinh khi đạt ngưỡng KPI ngày\/tuần/)
-assert.match(admin, /data-label="Thưởng KPI"/)
+// 09/12/2026: user replaced personal day/week rewards with branch-qualified bill commission.
+assert.match(admin, /Hoa hồng từng bill khi chi nhánh đạt KPI ngày/)
+assert.match(admin, /data-label="Hoa hồng \/ thưởng"/)
 assert.match(admin, /formatMoney\(row\.commission\)/)
-assert.match(admin, /Chưa đạt ngưỡng ngày\/tuần/)
+assert.match(admin, /Chưa có bill hoặc doanh thu đủ điều kiện/)
 assert.match(styles, /\.competition-classification-reward/)
 
 for (const formula of [

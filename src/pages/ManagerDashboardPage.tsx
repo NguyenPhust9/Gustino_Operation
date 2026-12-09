@@ -1,3 +1,4 @@
+import { useKpiSettingsRevision } from '../components/KpiConfigurationBoundary'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   Area,
@@ -35,6 +36,7 @@ export function ManagerDashboardPage({
   user: AppUser
   onNavigate: (page: Page, section?: string) => void
 }) {
+  useKpiSettingsRevision()
   const lang = useLang()
   const text = DASHBOARD_TEXT[lang]
   const [movements, setMovements] = useState<StockMovement[]>([])

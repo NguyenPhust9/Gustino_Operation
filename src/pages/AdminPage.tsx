@@ -1,3 +1,7 @@
+import { branchBillTarget, calculateBillCommissions, usesBillCommission } from '../lib/billCommission'
+import { BillCommissionSettingsPanel } from '../components/BillCommissionSettingsPanel'
+import { KpiSettingsPanel } from '../components/KpiSettingsPanel'
+import { KpiFeatureBoundary, useKpiSettingsRevision } from '../components/KpiConfigurationBoundary'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildAttendanceReport,
@@ -289,6 +293,7 @@ const ROLE_OPTIONS: Array<{ value: Role; label: string }> = [
 // Chỉ nhân sự vận hành bán hàng được tính KPI/lương doanh số.
 // Manager/admin/kitchen là vai trò giám sát hoặc hỗ trợ, không tham gia KPI bán hàng.
 const PAYROLL_ROLES: Role[] = ['shift_leader', 'staff']
+const BILL_PAYROLL_ROLES: Role[] = [...PAYROLL_ROLES, 'cashier']
 const ATTENDANCE_EDIT_PAGE_SIZE = 20
 type CompetitionRoleFilter = 'all' | 'staff' | 'shift_leader'
 
@@ -306,7 +311,7 @@ const COMPETITION_SORT_OPTIONS: Array<{ id: CompetitionSortKey; label: string; h
   { id: 'revenue', label: 'Doanh thu', hint: 'Tổng tiền bán ra trong kỳ đang xem.' },
   { id: 'capacity', label: 'Năng suất', hint: 'Trung bình một ca (hoặc một giờ công) bán được bao nhiêu.' },
   { id: 'progress', label: '% KPI', hint: 'Tỷ lệ đạt so với chỉ tiêu doanh thu của kỳ.' },
-  { id: 'reward', label: 'Thưởng KPI', hint: 'Tiền thưởng ngày/tuần đã đạt ngưỡng.' },
+  { id: 'reward', label: 'Hoa hồng / thưởng', hint: 'Hoa hồng bill đủ điều kiện hoặc tiền thưởng của kỳ cũ.' },
 ]
 
 const COMPETITION_TOP_ROWS = 10
@@ -373,6 +378,8 @@ function managementRealtimeTables(section: AdminSection, focused: boolean) {
 }
 
 export function ManagementPage({ user, initialSection, focused = false, onNavigate }: { user: AppUser; initialSection?: AdminSection; focused?: boolean; onNavigate?: (page: Page) => void }) {
+  const kpiRevision = useKpiSettingsRevision()
+  const [kpiSettingsOpen, setKpiSettingsOpen] = useState(false)
   const lang = useLang()
   const text = lang === 'en' ? ADMIN_TEXT_EN : ADMIN_TEXT.vi
   // SUP MT xem đúng bộ dữ liệu của admin nhưng KHÔNG có nút ghi nào. Cờ này chỉ ẩn
@@ -701,10 +708,10 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     && (!employeeId || employee.id === employeeId),
   )
   const payrollProfileCandidates = employees.filter((employee) =>
-    PAYROLL_ROLES.includes(employee.role)
+    BILL_PAYROLL_ROLES.includes(employee.role)
     && Boolean(employee.branchId)
-    && validBranchIds.has(employee.branchId || '')
-    && (!branchId || employee.branchId === branchId)
+    && (validBranchIds.has(employee.branchId || '') || salesReceipts.some((bill) => bill.sellerId === employee.id && validBranchIds.has(bill.branchId) && usesBillCommission(bill.branchId, bill.businessDate)))
+    && (!branchId || employee.branchId === branchId || salesReceipts.some((bill) => bill.sellerId === employee.id && bill.branchId === branchId && usesBillCommission(bill.branchId, bill.businessDate)))
     && (!employeeId || employee.id === employeeId)
   )
   // Danh sách tài khoản phải giữ cả hồ sơ inactive để Admin nhìn thấy username
@@ -1058,7 +1065,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       from,
       to,
     ),
-    [bagAllocations, salesReceipts, payrollEmployees, attendanceDetailRows, branchId, from, to],
+    [bagAllocations, salesReceipts, payrollEmployees, attendanceDetailRows, branchId, from, to, kpiRevision],
   )
   const monthlyDailyKpiRows = useMemo(
     () => buildDailyEmployeeKpiRows(
@@ -1080,7 +1087,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       rankingMonthFrom,
       rankingMonthTo,
     ),
-    [bagAllocations, salesReceipts, payrollEmployees, attendanceDetailRows, branchId, rankingMonthFrom, rankingMonthTo, competitionDayType],
+    [bagAllocations, salesReceipts, payrollEmployees, attendanceDetailRows, branchId, rankingMonthFrom, rankingMonthTo, competitionDayType, kpiRevision],
   )
   const monthlyCompetitionRows = useMemo(() => {
     const includedDates = competitionDayType === 'all'
@@ -1115,7 +1122,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       branchId,
     })
     return buildCompetitionRows(rows, checkedInRecords, payrollEmployees, registrations)
-  }, [bagAllocations, payrollEmployees, salesReceipts, registrations, records, commissionRuleDrafts, employeeKpiDrafts, branchId, rankingMonthFrom, rankingMonthTo, competitionDayType])
+  }, [bagAllocations, payrollEmployees, salesReceipts, registrations, records, commissionRuleDrafts, employeeKpiDrafts, branchId, rankingMonthFrom, rankingMonthTo, competitionDayType, kpiRevision])
   const dailyCompetitionRows = useMemo(() => {
     const dateIncluded = competitionDayMatches(competitionDate, competitionDayType)
     const includedDates = competitionDayType === 'all' ? undefined : dateIncluded ? [competitionDate] : []
@@ -1139,7 +1146,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
         })
       : []
     return buildCompetitionRows(rows, checkedInRecords, payrollEmployees, registrations)
-  }, [bagAllocations, payrollEmployees, salesReceipts, registrations, records, commissionRuleDrafts, employeeKpiDrafts, branchId, competitionDate, competitionDayType])
+  }, [bagAllocations, payrollEmployees, salesReceipts, registrations, records, commissionRuleDrafts, employeeKpiDrafts, branchId, competitionDate, competitionDayType, kpiRevision])
   const leaderCompetitionRows = useMemo(() => {
     return buildShiftLeaderRevenueRows(
       bagSessions.filter((session) => competitionDayMatches(session.businessDate, competitionDayType)),
@@ -1200,7 +1207,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
           detail: `${row.shiftCount} ca · ${row.achievedShiftCount} ca đạt KPI`,
         }
       })
-  }, [bagSessions, salesReceipts, employees, branchId, rankingMonthFrom, rankingMonthTo, selectedBranches.length, competitionDayType])
+  }, [bagSessions, salesReceipts, employees, branchId, rankingMonthFrom, rankingMonthTo, selectedBranches.length, competitionDayType, kpiRevision])
   const competitionBaseRows = competitionRankingMode === 'daily'
     ? dailyCompetitionRows
     : competitionRankingMode === 'monthly'
@@ -1853,8 +1860,8 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       { header: 'Tỷ lệ đạt (%)', key: 'progress', width: 14 },
       { header: 'Xếp hạng', key: 'rank', width: 12 },
       { header: 'Đạt KPI', key: 'achieved', width: 12 },
-      { header: 'Thưởng ngày', key: 'dailyBonus', width: 16 },
-      { header: 'Thưởng tuần', key: 'weeklyBonus', width: 16 },
+      { header: 'Hoa hồng / thưởng ngày', key: 'dailyBonus', width: 16 },
+      { header: 'Thưởng tuần (kỳ cũ)', key: 'weeklyBonus', width: 16 },
       { header: 'Thưởng tháng', key: 'monthlyBonus', width: 16 },
       { header: 'Tổng thưởng KPI', key: 'commission', width: 18 },
     ]
@@ -1881,7 +1888,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       { header: 'KPI ngày', key: 'targetRevenue', width: 14 },
       { header: '% đạt', key: 'progress', width: 10 },
       { header: 'Hạng', key: 'rank', width: 8 },
-      { header: 'Thưởng ngày', key: 'dailyBonus', width: 14 },
+      { header: 'Hoa hồng / thưởng ngày', key: 'dailyBonus', width: 14 },
     ]
     const kpiByNameRows = [...exportDailyKpiRows].sort((a, b) =>
       a.employeeName.localeCompare(b.employeeName, 'vi')
@@ -2915,11 +2922,13 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
 
           {/* ===== KPI DOANH THU ===== */}
           {activeSection === 'commission' && (
+            <KpiFeatureBoundary user={user}>
             <section className="erp-workspace-panel commission-section">
               <div className="section-title">
                 <div><span className="eyebrow dark">KPI & XẾP HẠNG</span><h2>Thi đua nhân viên</h2></div>
                 <div className="section-actions">
                   <span className="date-chip">{competitionAchievedCount}/{competitionFilteredRows.length} đạt KPI</span>
+                  {user.role === 'admin' && <button type="button" className="secondary-button" aria-expanded={kpiSettingsOpen} aria-controls="position-kpi-settings" onClick={() => setKpiSettingsOpen((open) => !open)}>{kpiSettingsOpen ? 'Ẩn cài đặt KPI' : 'Cài đặt KPI'}</button>}
                   <button
                     type="button"
                     className="secondary-button"
@@ -2950,6 +2959,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   </button>
                 </div>
               </div>
+              {user.role === 'admin' && <div id="position-kpi-settings" hidden={!kpiSettingsOpen}><BillCommissionSettingsPanel user={user} branches={visibleBranches} /><details><summary>Chỉ tiêu cá nhân cho kỳ trước / xếp hạng</summary><KpiSettingsPanel user={user} branches={visibleBranches} /></details></div>}
               <div className="competition-ranking-toolbar">
                 <div>
                   <span className="eyebrow dark">BẢNG XẾP HẠNG</span>
@@ -3056,11 +3066,11 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                     : `${formatNumber(salesCapacity.totalDays)} ngày công`}</small>
                 </article>
                 <article className="total">
-                  <span>Thưởng KPI</span>
+                  <span>Hoa hồng / thưởng</span>
                   <strong>{competitionRankingMode === 'leaders' ? '—' : formatMoney(competitionTotalReward)}</strong>
                   <small>{competitionRankingMode === 'leaders'
                     ? 'Bảng ca trưởng xếp doanh thu ca, không phát sinh thưởng cá nhân'
-                    : 'Chỉ phát sinh khi đạt ngưỡng KPI ngày/tuần'}</small>
+                    : 'Hoa hồng từng bill khi chi nhánh đạt KPI ngày; kỳ cũ dùng chính sách cũ'}</small>
                 </article>
               </div>
 
@@ -3116,6 +3126,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
               </div>
 
             </section>
+            </KpiFeatureBoundary>
           )}
 
           {/* ===== BÁO CÁO KHO ===== */}
@@ -4226,7 +4237,7 @@ function CompetitionClassificationTable({
       <span>Doanh thu</span>
       <span>{salesCapacityMetricLabel(capacityMetric)}</span>
       <span>Xếp loại KPI</span>
-      {showReward && <span>Thưởng KPI</span>}
+      {showReward && <span>Hoa hồng / thưởng</span>}
     </div>
     {rows.map((row, index) => {
       const rowKey = competitionRowKey(row)
@@ -4278,9 +4289,9 @@ function CompetitionClassificationTable({
                 : 'Chưa đủ dữ liệu so sánh'}</small>
           </span>
           <span data-label="Xếp loại KPI" role="cell"><b>{row.rank}</b><small>{formatNumber(row.progress)}%</small></span>
-          {showReward && <span data-label="Thưởng KPI" role="cell" className={`competition-classification-reward${row.commission > 0 ? ' earned' : ''}`}>
+          {showReward && <span data-label="Hoa hồng / thưởng" role="cell" className={`competition-classification-reward${row.commission > 0 ? ' earned' : ''}`}>
             <b>{formatMoney(row.commission)}</b>
-            <small>{row.commission > 0 ? 'Đã đạt thưởng ngày/tuần' : 'Chưa đạt ngưỡng ngày/tuần'}</small>
+            <small>{row.commission > 0 ? 'Đủ điều kiện nhận hoa hồng / thưởng' : 'Chưa có bill hoặc doanh thu đủ điều kiện'}</small>
           </span>}
         </div>
         {expanded && <div id={detailId} className="competition-drilldown-panel" role="region" aria-label={`Chi tiết của ${row.employeeName}`}>
@@ -4329,7 +4340,7 @@ function CompetitionClassificationTable({
             </div>
           </> : <div className="competition-day-table" role="table" aria-label={`KPI theo ngày của ${row.employeeName}`}>
             <div className="competition-day-row head" role="row">
-              <span>Ngày</span><span>Giờ công</span><span>SL bán</span><span>Doanh thu</span><span>KPI ngày</span><span>% đạt</span><span>Hạng</span><span>Thưởng ngày</span>
+              <span>Ngày</span><span>Giờ công</span><span>SL bán</span><span>Doanh thu</span><span>Mốc KPI</span><span>% đạt</span><span>Hạng</span><span>Hoa hồng / thưởng ngày</span>
             </div>
             {dayRows.map((day) => (
               <div className="competition-day-row" role="row" key={`${day.date}-${day.branchId}-${day.employeeKey}`}>
@@ -4340,7 +4351,7 @@ function CompetitionClassificationTable({
                 <span data-label="KPI ngày" role="cell">{formatMoney(day.targetRevenue)}</span>
                 <span data-label="% đạt" role="cell" className={day.progress >= 100 ? 'ok' : day.progress >= 80 ? 'amber' : 'warn'}>{formatNumber(day.progress)}%</span>
                 <span data-label="Hạng" role="cell">{day.rank}</span>
-                <span data-label="Thưởng ngày" role="cell">{formatMoney(day.dailyBonus)}</span>
+                <span data-label="Hoa hồng / thưởng ngày" role="cell">{formatMoney(day.dailyBonus)}</span>
               </div>
             ))}
             {!dayRows.length && <p className="empty-copy">{mode === 'leaders'
@@ -4448,7 +4459,8 @@ function buildCompetitionSourcesByRow(
           sourceCode: source.receipt.code || '',
           shiftLabel: '',
           detail: receiptLineSummary(source.directLines),
-          meta: 'Bán trực tiếp',
+          meta: source.billCommission === undefined ? 'Bán trực tiếp'
+            : `Hoa hồng bill: ${formatMoney(source.billCommission)} · ${source.billTarget ? `Doanh thu chi nhánh trong ngày: ${formatMoney(source.branchRevenue || 0)} / ${formatMoney(source.billTarget)}` : 'Chưa thiết lập KPI tháng này'}`,
         })
     result.set(competitionRowKey(row), sources)
   })
@@ -4685,7 +4697,7 @@ function buildPayrollEmployeeList(
   const attendanceIds = new Set(attendanceRows.map((row) => row.userId))
   const attendanceNameKeys = new Set(attendanceRows.map((row) => `${row.branchId}|${normalizeName(row.employeeName)}`))
   const add = (employee: EmployeeProfile) => {
-    if (!employee.branchId || !PAYROLL_ROLES.includes(employee.role)) return
+    if (!employee.branchId || !BILL_PAYROLL_ROLES.includes(employee.role)) return
     output.set(employee.id, employee)
   }
 
@@ -4727,6 +4739,8 @@ function buildDailyEmployeeKpiRows(
   from: string,
   to: string,
 ) {
+  receipts = [...new Map(receipts.filter((bill) => bill.businessDate >= from && bill.businessDate <= to).map((bill) => [bill.id, bill])).values()]
+  const billCommissions = calculateBillCommissions(receipts)
   const rows = new Map<string, {
     date: string
     branchId: string
@@ -4784,6 +4798,7 @@ function buildDailyEmployeeKpiRows(
 
   allocations.forEach((allocation) => {
     const date = allocationReportDate(allocation)
+    if (usesBillCommission(allocation.branchId, date)) return
     if (date < from || date > to) return
     const employee = allocation.employeeId
       ? employees.find((item) => item.id === allocation.employeeId)
@@ -4795,19 +4810,20 @@ function buildDailyEmployeeKpiRows(
   })
 
   receipts.forEach((receipt) => {
-    const directLines = receipt.lines.filter((line) => !line.allocationId)
-    if (!directLines.length) return
+    const billMode = usesBillCommission(receipt.branchId, receipt.businessDate)
+    const directLines = billMode ? receipt.lines : receipt.lines.filter((line) => !line.allocationId)
+    if (!billMode && !directLines.length) return
     const employee = receipt.sellerId
       ? employees.find((item) => item.id === receipt.sellerId)
       : employees.find((item) => item.branchId === receipt.branchId && normalizeName(item.name) === normalizeName(receipt.sellerName))
-    if (!employee?.branchId || employee.branchId !== receipt.branchId || !PAYROLL_ROLES.includes(employee.role)) return
+    if (!employee || (!billMode && employee.branchId !== receipt.branchId) || !(billMode ? BILL_PAYROLL_ROLES : PAYROLL_ROLES).includes(employee.role) || (billMode && !receipt.sellerId)) return
     addRevenue(
       receipt.businessDate,
       receipt.branchId,
       employee,
       receipt.sellerName,
-      directLines.reduce((sum, line) => sum + line.quantity, 0),
-      directLines.reduce((sum, line) => sum + line.total, 0),
+      billMode ? receipt.totalQuantity : directLines.reduce((sum, line) => sum + line.quantity, 0),
+      billMode ? receipt.totalAmount : directLines.reduce((sum, line) => sum + line.total, 0),
     )
   })
 
@@ -4823,6 +4839,13 @@ function buildDailyEmployeeKpiRows(
     row.progress = row.targetRevenue > 0 ? Math.min(200, row.revenue / row.targetRevenue * 100) : 0
     row.rank = kpiRank(row.progress)
     row.dailyBonus = dailyKpiBonus(row.progress, row.role, row.employmentType, row.positionTitle)
+    if (usesBillCommission(row.branchId, row.date)) {
+      const bills = billCommissions.filter((bill) => bill.branchId === row.branchId && bill.businessDate === row.date && bill.sellerId === row.employeeKey)
+      row.targetRevenue = branchBillTarget(row.branchId, row.date)
+      row.progress = row.targetRevenue > 0 ? (bills[0]?.branchRevenue || 0) / row.targetRevenue * 100 : 0
+      row.rank = kpiRank(row.progress)
+      row.dailyBonus = bills.reduce((sum, bill) => sum + bill.commission, 0)
+    }
   })
 
   return Array.from(rows.values())
@@ -4853,10 +4876,8 @@ function buildCompetitionRows(
     rank: string
     score: number
   }>()
-  const employeeFor = (branchId: string, employeeKey: string, employeeName: string) => employees.find((employee) =>
-    employee.branchId === branchId
-    && (employee.id === employeeKey || normalizeName(employee.name) === normalizeName(employeeName))
-  )
+  const employeeFor = (branchId: string, employeeKey: string, employeeName: string) => employees.find((employee) => employee.id === employeeKey)
+    || employees.find((employee) => employee.branchId === branchId && normalizeName(employee.name) === normalizeName(employeeName))
   for (const attendance of buildCompetitionAttendanceMetrics(attendanceRecords, registrations)) {
     const employee = employeeFor(attendance.branchId, attendance.employeeKey, attendance.employeeName)
     const key = `${attendance.branchId}-${attendance.employeeKey}`
@@ -5337,9 +5358,12 @@ function buildCommissionRows(
   to: string,
   includedDates?: string[],
 ) {
+  receipts = [...new Map(receipts.filter((bill) => bill.businessDate >= from && bill.businessDate <= to).map((bill) => [bill.id, bill])).values()]
+  const billCommissions = calculateBillCommissions(receipts)
   const allocationsByDate = new Map<string, BagAllocation[]>()
   allocations.forEach((allocation) => {
     const date = allocationReportDate(allocation)
+    if (usesBillCommission(allocation.branchId, date)) return
     allocationsByDate.set(date, [...(allocationsByDate.get(date) || []), allocation])
   })
   const rows = new Map<string, ReturnType<typeof summarizeEmployeeBagSales>[number] & {
@@ -5405,15 +5429,16 @@ function buildCommissionRows(
   })
 
   receipts.forEach((receipt) => {
-    const directLines = receipt.lines.filter((line) => !line.allocationId)
-    if (!directLines.length) return
+    const billMode = usesBillCommission(receipt.branchId, receipt.businessDate)
+    const directLines = billMode ? receipt.lines : receipt.lines.filter((line) => !line.allocationId)
+    if (!billMode && !directLines.length) return
     const employee = receipt.sellerId
       ? employees.find((item) => item.id === receipt.sellerId)
       : employees.find((item) => item.branchId === receipt.branchId && normalizeName(item.name) === normalizeName(receipt.sellerName))
-    if (!employee?.branchId || employee.branchId !== receipt.branchId || !PAYROLL_ROLES.includes(employee.role)) return
+    if (!employee || (!billMode && employee.branchId !== receipt.branchId) || !(billMode ? BILL_PAYROLL_ROLES : PAYROLL_ROLES).includes(employee.role) || (billMode && !receipt.sellerId)) return
     const date = receipt.businessDate
-    const soldQuantity = directLines.reduce((sum, line) => sum + line.quantity, 0)
-    const revenue = directLines.reduce((sum, line) => sum + line.total, 0)
+    const soldQuantity = billMode ? receipt.totalQuantity : directLines.reduce((sum, line) => sum + line.quantity, 0)
+    const revenue = billMode ? receipt.totalAmount : directLines.reduce((sum, line) => sum + line.total, 0)
     const key = `${receipt.branchId}|${employee.id}`
     const current = rows.get(key) || {
       employeeKey: employee.id,
@@ -5444,6 +5469,14 @@ function buildCommissionRows(
     const rowKey = `${day.branchId}|${day.employee.id}`
     const row = rows.get(rowKey)
     if (!row) return
+    if (usesBillCommission(day.branchId, day.date)) {
+      const bills = billCommissions.filter((bill) => bill.branchId === day.branchId && bill.businessDate === day.date && bill.sellerId === day.employee.id)
+      row.dailyBonus += bills.reduce((sum, bill) => sum + bill.commission, 0)
+      row.achievedDays += bills.some((bill) => bill.qualified) ? 1 : 0
+      row.achieved = row.achieved || bills.some((bill) => bill.qualified)
+      row.maxDailySold = Math.max(row.maxDailySold, day.soldQuantity)
+      return // No daily or weekly personal reward in bill mode.
+    }
     const dayTarget = employeePeriodRevenueTarget(
       day.branchId,
       day.employee.role,
@@ -5485,7 +5518,7 @@ function buildCommissionRows(
     const employee = row.employeeId
       ? employees.find((item) => item.id === row.employeeId)
       : employees.find((item) => normalizeName(item.name) === normalizeName(row.employeeName))
-    if (!employee?.branchId || employee.branchId !== row.branchId || !PAYROLL_ROLES.includes(employee.role)) return null
+    if (!employee || (!usesBillCommission(row.branchId, to) && employee.branchId !== row.branchId) || !(usesBillCommission(row.branchId, to) ? BILL_PAYROLL_ROLES : PAYROLL_ROLES).includes(employee.role)) return null
     const employeeKey = employee?.id || row.employeeKey
     const attendance = attendanceRows.find((item) =>
       item.branchId === row.branchId

@@ -1,6 +1,7 @@
 import { productSaleValues, soldBagQuantity } from './commission'
 import type { SalesReceipt, SalesReceiptLine } from './salesReceipts'
 import type { BagAllocation } from '../types'
+import { calculateBillCommissions, usesBillCommission } from './billCommission'
 
 export type EmployeeCompetitionRevenueSource =
   | {
@@ -21,6 +22,9 @@ export type EmployeeCompetitionRevenueSource =
       revenue: number
       receipt: SalesReceipt
       directLines: SalesReceiptLine[]
+      billCommission?: number
+      billTarget?: number
+      branchRevenue?: number
     }
 
 export function buildEmployeeCompetitionRevenueSources(
@@ -34,8 +38,10 @@ export function buildEmployeeCompetitionRevenueSources(
     to: string
   },
 ): EmployeeCompetitionRevenueSource[] {
+  const billCommissions = new Map(calculateBillCommissions(receipts).map((bill) => [bill.id, bill]))
   const allocationSources: EmployeeCompetitionRevenueSource[] = allocations.flatMap((allocation) => {
     const businessDate = allocationDate(allocation)
+    if (usesBillCommission(allocation.branchId, businessDate)) return []
     if (
       allocation.branchId !== filters.branchId
       || businessDate < filters.from
@@ -55,24 +61,30 @@ export function buildEmployeeCompetitionRevenueSources(
     }]
   })
 
-  const receiptSources: EmployeeCompetitionRevenueSource[] = receipts.flatMap((receipt) => {
+  const receiptSources: EmployeeCompetitionRevenueSource[] = [...new Map(receipts.map((receipt) => [receipt.id, receipt])).values()].flatMap((receipt) => {
+    const billMode = usesBillCommission(receipt.branchId, receipt.businessDate)
     if (
       receipt.branchId !== filters.branchId
       || receipt.businessDate < filters.from
       || receipt.businessDate > filters.to
+      || (billMode && receipt.sellerId !== filters.employeeId)
       || !matchesEmployee(receipt.sellerId, receipt.sellerName, filters.employeeId, filters.employeeName)
     ) return []
     // Các dòng đã có allocationId đã được tính từ phiếu giao túi; chỉ lấy dòng bán trực tiếp
     // để drill-down đối chiếu đúng với buildCommissionRows và không cộng doanh thu hai lần.
-    const directLines = receipt.lines.filter((line) => !line.allocationId)
-    if (!directLines.length) return []
+    const directLines = billMode ? receipt.lines : receipt.lines.filter((line) => !line.allocationId)
+    if (!billMode && !directLines.length) return []
+    const bill = billCommissions.get(receipt.id)
     return [{
       kind: 'receipt' as const,
       id: receipt.id,
       businessDate: receipt.businessDate,
       createdAt: receipt.createdAt,
-      soldQuantity: directLines.reduce((sum, line) => sum + line.quantity, 0),
-      revenue: directLines.reduce((sum, line) => sum + line.total, 0),
+      soldQuantity: billMode ? receipt.totalQuantity : directLines.reduce((sum, line) => sum + line.quantity, 0),
+      revenue: billMode ? receipt.totalAmount : directLines.reduce((sum, line) => sum + line.total, 0),
+      billCommission: bill?.commission,
+      billTarget: bill?.target,
+      branchRevenue: bill?.branchRevenue,
       receipt,
       directLines,
     }]
