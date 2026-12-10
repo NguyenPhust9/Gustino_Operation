@@ -16,11 +16,12 @@ export interface ConfigBranch extends Branch {
 
 export const MASTER_BRANCHES_KEY = 'gustino_master_branches_v1'
 export const BRANCHES_CHANGED_EVENT = 'gustino:branches-changed'
+export const CENTRAL_KITCHEN_BRANCH_ID = 'central-kitchen'
 
 let configuredBranchRowsCache: ConfigBranch[] | null = null
 
 function systemBranches(): ConfigBranch[] {
-  return BRANCHES.map((branch) => ({
+  return [...BRANCHES, { id: CENTRAL_KITCHEN_BRANCH_ID, name: 'Bếp trung tâm' }].map((branch) => ({
     id: branch.id,
     name: branch.name,
     address: '',
@@ -129,6 +130,9 @@ function userBranchScope(user?: AppUser) {
 }
 
 export async function syncConfiguredBranchRows(user: AppUser, branches: ConfigBranch[]) {
+  if (branches.some((branch) => branch.id === CENTRAL_KITCHEN_BRANCH_ID && branch.active === false)) {
+    throw new Error('Bếp trung tâm là chi nhánh chấm công của nhân viên bếp.')
+  }
   const rows = canonicalizeBranchRows(branches)
   if (shouldUseLanApi(user)) {
     const response = await fetch('/api/branches', {

@@ -107,7 +107,9 @@ function queryString(filters: AttendanceFilters) {
 export function permittedBranchIds(user: AppUser) {
   // SUP MT là vai trò giám sát/đối chiếu toàn hệ thống — xem được mọi chi nhánh như admin.
   if (hasSystemWideScope(user.role) || user.canRoamBranches || isRoamingStaffIdentity(user)) return branchIds()
-  if (user.role === 'manager' || user.role === 'kitchen') {
+  // Bếp vẫn nhận đơn từ mọi chi nhánh, dù chấm công tại Bếp trung tâm.
+  if (user.role === 'kitchen') return branchIds()
+  if (user.role === 'manager') {
     const scopedIds = Array.from(new Set([user.branchId, ...(user.branchIds || [])].filter(Boolean)))
     return scopedIds.length ? scopedIds : branchIds()
   }

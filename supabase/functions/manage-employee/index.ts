@@ -37,9 +37,9 @@ Deno.serve(async (request) => {
       const password = String(payload.password || payload.temporaryPassword || '')
       const role = String(payload.role || 'staff')
       // SUP MT giám sát toàn hệ thống nên không bắt buộc gán chi nhánh.
-      const branchlessRole = role === 'manager' || role === 'kitchen' || role === 'supmt'
-      const branchId = branchlessRole ? null : String(payload.branchId || '')
-      const branchName = String(payload.branchName || branchId || '').trim()
+      const branchlessRole = role === 'manager' || role === 'supmt'
+      const branchId = role === 'kitchen' ? 'central-kitchen' : branchlessRole ? null : String(payload.branchId || '')
+      const branchName = role === 'kitchen' ? 'Bếp trung tâm' : String(payload.branchName || branchId || '').trim()
       const employmentType = String(payload.employmentType || (role === 'shift_leader' ? 'leader' : 'part_time'))
       const positionTitle = String(payload.positionTitle || '').trim()
       if (!name || username.length < 3 || !email.includes('@')) return response(400, { error: 'Tên và tên đăng nhập không hợp lệ.' })
@@ -111,6 +111,7 @@ Deno.serve(async (request) => {
 
     if (payload.action === 'delete_branch') {
       const branchId = String(payload.branchId || '').trim()
+      if (branchId === 'central-kitchen') return response(400, { error: 'Không thể xóa chi nhánh Bếp trung tâm.' })
       if (!branchId) return response(400, { error: 'Chi nhanh khong hop le.' })
       const { data: branch } = await adminClient
         .from('branches')
@@ -202,7 +203,12 @@ Deno.serve(async (request) => {
         const role = String(payload.role || '')
         if (!['manager', 'supmt', 'shift_leader', 'staff', 'cashier', 'kitchen'].includes(role)) return response(400, { error: 'Vai trò không hợp lệ.' })
         patch.role = role
-        if (role === 'manager' || role === 'kitchen' || role === 'supmt') patch.branch_id = null
+        if (role === 'kitchen') {
+          const branchError = await ensureBranch(adminClient, 'central-kitchen', 'Bếp trung tâm')
+          if (branchError) return response(400, { error: branchError })
+          await seedDefaultShifts(adminClient, 'central-kitchen')
+          patch.branch_id = 'central-kitchen'
+        } else if (role === 'manager' || role === 'supmt') patch.branch_id = null
       }
       if (payload.employmentType !== undefined) {
         const employmentType = String(payload.employmentType || '')

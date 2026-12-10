@@ -126,7 +126,7 @@ export function EmployeesPage({
               <tr key={employee.id} onClick={() => onOpenEmployee(employee)}>
                 <td><span className="admin-table-person"><i>{employee.avatarUrl ? <img src={employee.avatarUrl} alt="" /> : employee.name.slice(0, 1).toUpperCase()}</i><b>{employee.name}</b></span></td>
                 <td>{employee.positionTitle || roleLabel(employee.role)}</td>
-                <td>{employee.role === 'manager' || employee.role === 'kitchen' ? 'Toàn hệ thống' : branchMap.get(employee.branchId || '') || 'Chưa gán'}</td>
+                <td>{employee.role === 'manager' ? 'Toàn hệ thống' : employee.role === 'kitchen' ? 'Bếp trung tâm' : branchMap.get(employee.branchId || '') || 'Chưa gán'}</td>
                 <td><span className={`admin-status-badge ${employee.active === false ? 'inactive' : employee.employmentStatus || 'working'}`}>{employmentStatusLabel(employee)}</span></td>
                 <td>@{emailToUsername(employee.email) || employee.id}</td>
                 <td><button type="button" className="admin-row-action" onClick={(event) => { event.stopPropagation(); onOpenEmployee(employee) }}>Xem →</button></td>

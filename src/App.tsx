@@ -692,7 +692,7 @@ function canAccessPage(user: AppUser, page: Page) {
   const canRoam = Boolean(user.canRoamBranches)
   if (page === 'launcher') return true
   if (page === 'messages') return true
-  if (page === 'attendance') return (user.role !== 'kitchen' && user.role !== 'manager' && user.role !== 'cashier') || canRoam
+  if (page === 'attendance') return (user.role !== 'manager' && user.role !== 'cashier') || canRoam
   if (page === 'dashboard') return user.role === 'manager'
   if (page === 'sales') return canUseSales(user.role) || canRoam
   if (page === 'my-records') return user.role === 'staff' || user.role === 'shift_leader' || canRoam

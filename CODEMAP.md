@@ -31,7 +31,7 @@
 `Role = 'admin' | 'manager' | 'supmt' | 'shift_leader' | 'staff' | 'cashier' | 'kitchen'` (`src/types.ts`)
 
 - `supmt` (Giám sát SUP MT = Supervisor Market Trade, thêm 2026-08-04, mở rộng 2026-08-08): **bản sao chỉ-đọc của admin.** Vào đúng trang Quản trị `#/admin/*` với đủ 7 section (doanh thu, tổng quan, chấm công, thi đua, kho, đơn hàng, nhân sự) nhưng KHÔNG có bất kỳ nút ghi nào; thêm việc của chính họ: tự đăng ký ca + chấm công tại **bất kỳ chi nhánh nào** (vai trò đi thị trường, không gắn `branch_id`).
-  - `access.ts`: `canOpenAdminConsole = admin | supmt`, `isReadOnlyConsoleRole = supmt` (cờ ẩn nút trong `AdminPage`), `hasSystemWideScope = admin | supmt`, `isBranchlessRole = manager | kitchen | supmt` (phải khớp `branchlessRole` trong edge function `manage-employee`), `canReviewPayroll = admin | supmt`.
+  - `access.ts`: `canOpenAdminConsole = admin | supmt`, `isReadOnlyConsoleRole = supmt` (cờ ẩn nút trong `AdminPage`), `hasSystemWideScope = admin | supmt`, `isBranchlessRole = manager | supmt` (bếp thuộc `central-kitchen`), `canReviewPayroll = admin | supmt`.
   - **Chặn thật ở RLS, không phải ở giao diện:** `20260808_supmt_role_enum.sql` (thêm giá trị enum — trước đó `app_role` KHÔNG có `supmt` nên không tạo nổi tài khoản) + `20260808_supmt_readonly_access.sql` (15 policy SELECT trên profiles/shift_registrations/attendance_records/attendance_adjustment_requests/sales_receipts/sales_receipt_items/bag_allocations/bag_shift_sessions/commission_rules/employee_kpi_targets/stock_movements/inventory_reports/operation_days/report_snapshots/supply_requests + **đúng 1 policy INSERT**: `supmt adds own shift anywhere` cho `shift_registrations`). Check-in/out không cần policy mới vì policy cũ chỉ xét `user_id = auth.uid()`.
   - Enum phải nằm ở migration RIÊNG: Postgres không cho dùng giá trị enum vừa thêm trong cùng transaction.
   - Test: `scripts/test-supmt-readonly-permissions.mjs`.
@@ -82,7 +82,7 @@ Route lưu ở hash, danh sách hợp lệ trong `pageFromHash()`. Alias: `#hist
 | `inventory` | `pages/InventoryPage.tsx` | leader | Kho: nhập/chế biến/đóng gói/kiểm kê (tab) |
 | `handover` | `pages/ShiftHandoverPage.tsx` | leader | Bàn giao ca + phát túi (bag allocation) |
 | `orders` | `pages/OrdersPage.tsx` | leader | Đặt hàng / yêu cầu (supplyRequests) |
-| `attendance` | `pages/AttendancePage.tsx` | tất cả trừ kitchen | Chấm công + đăng ký lịch (selfie + GPS) |
+| `attendance` | `pages/AttendancePage.tsx` | nhân viên, ca trưởng, SUP MT, admin và bếp | Chấm công + đăng ký lịch (selfie + GPS); bếp tại `central-kitchen` |
 | `management` | `pages/AdminPage.tsx` (`ManagementPage`) | manager/admin | Trang quản trị đa-section (xem mục 4). Section `commission` = **Thi đua nhân viên**, đã gộp về một bảng duy nhất ở §53 |
 | `manager-*` | `AdminPage.tsx` với `focused` + section cố định | manager/admin | revenue/business/inventory/attendance/payroll/requests |
 | `admin-accounts` | `AdminPage.tsx` section `accounts` | admin | Quản lý tài khoản |

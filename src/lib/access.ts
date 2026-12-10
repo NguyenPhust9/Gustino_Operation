@@ -57,10 +57,10 @@ export function hasSystemWideScope(role: Role) {
   return role === 'admin' || role === 'supmt'
 }
 
-// Vai trò không gắn một chi nhánh cố định. Phải khớp `branchlessRole` trong
-// edge function `manage-employee` — lệch nhau là tạo tài khoản lỗi ràng buộc.
+// Vai trò không gắn một chi nhánh cố định. Bếp có chi nhánh chấm công riêng.
+// Phải khớp `branchlessRole` trong edge function `manage-employee`.
 export function isBranchlessRole(role: Role) {
-  return role === 'manager' || role === 'kitchen' || role === 'supmt'
+  return role === 'manager' || role === 'supmt'
 }
 
 export function canSwitchWorkingBranch(user?: { role: Role; canRoamBranches?: boolean; name?: string; email?: string }) {

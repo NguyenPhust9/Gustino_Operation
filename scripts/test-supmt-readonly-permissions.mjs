@@ -48,7 +48,7 @@ assert.equal(access.isBranchlessRole('supmt'), true, 'SUP MT không gắn chi nh
 const manageEmployee = await readFile(new URL('../supabase/functions/manage-employee/index.ts', import.meta.url), 'utf8')
 assert.match(
   manageEmployee,
-  /branchlessRole = role === 'manager' \|\| role === 'kitchen' \|\| role === 'supmt'/,
+  /branchlessRole = role === 'manager' \|\| role === 'supmt'/,
   'edge function phải coi supmt là vai trò không gắn chi nhánh',
 )
 
@@ -62,7 +62,7 @@ assert.match(appSource, /page === 'management' && canOpenAdminConsole\(user\.rol
   'nhánh render ManagementPage phải dùng chung điều kiện với canAccessPage')
 // Trang vận hành rơi vào nhánh mặc định `canUseOperations` ⇒ supmt bị chặn. Nếu ai đó
 // đổi nhánh mặc định thành canUseManagement/true thì test này gãy đúng chỗ.
-assert.match(appSource, /\r?\n  return canUseOperations\(user\.role\)\r?\n\}/,
+assert.match(appSource, /\r?\n  return canUseOperations\(user\.role\) \|\| canRoam\r?\n\}/,
   'canAccessPage phải kết thúc bằng canUseOperations (chặn SUP MT khỏi trang vận hành)')
 
 // 3. Quyền ở tầng dữ liệu ----------------------------------------------------

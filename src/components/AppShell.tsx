@@ -166,7 +166,7 @@ const NAV_ITEMS: NavItem[] = [
     id: 'attendance',
     label: 'Chấm công',
     icon: <IconUsers />,
-    canShow: (user) => (user.role !== 'kitchen' && user.role !== 'cashier') || Boolean(user.canRoamBranches),
+    canShow: (user) => user.role !== 'cashier' || Boolean(user.canRoamBranches),
   },
   {
     id: 'my-payslips',
@@ -350,7 +350,7 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
     && page !== 'attendance'
     && !sundayReminderDismissed
   const showAttendanceReminder = Boolean(attendanceReminder)
-    && (user.role === 'staff' || user.role === 'shift_leader')
+    && (user.role === 'staff' || user.role === 'shift_leader' || user.role === 'kitchen')
     && page !== 'attendance'
     && !attendanceReminderDismissed
   // Bàn giao ca xong mà chưa chốt/gửi báo cáo là chuyện hay quên nhất; nhắc ở MỌI
@@ -375,7 +375,7 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
   }, [user.id, user.name, user.role, user.branchId, page])
 
   useEffect(() => {
-    if (user.role !== 'staff' && user.role !== 'shift_leader') return
+    if (user.role !== 'staff' && user.role !== 'shift_leader' && user.role !== 'kitchen') return
     if (page === 'attendance') {
       setAttendanceReminder(null)
       return

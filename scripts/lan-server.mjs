@@ -231,6 +231,7 @@ const defaultBranches = [
   { id: 'gold-coast', name: 'Gold Coast Nha Trang' },
   { id: 'lotte-2310', name: 'Lotte Mart 23/10' },
   { id: 'lotte-vt', name: 'Lotte Mart Vung Tau' },
+  { id: 'central-kitchen', name: 'Bếp trung tâm' },
 ]
 store.branches = [
   ...defaultBranches.map((branch) => ({
@@ -285,7 +286,7 @@ const defaultAccounts = [
   { id: 'demo-manager', name: 'Quản lý Demo', email: 'quanly@gustino.vn', role: 'manager', branchId: 'gold-coast', branchIds: ['gold-coast', 'lotte-2310', 'lotte-vt'], employmentType: 'leader', positionTitle: 'Quản lý' },
   { id: 'demo-shift-leader', name: 'Ca trưởng Demo', email: 'catruong@gustino.vn', role: 'shift_leader', branchId: 'gold-coast', branchIds: ['gold-coast'], employmentType: 'leader', positionTitle: 'Ca trưởng' },
   { id: 'demo-staff', name: 'Nhân viên Demo', email: 'nhanvien@gustino.vn', role: 'staff', branchId: 'gold-coast', branchIds: ['gold-coast'], employmentType: 'part_time', positionTitle: 'Part-time' },
-  { id: 'demo-kitchen', name: 'Bếp Demo', email: 'bep@gustino.vn', role: 'kitchen', branchId: 'gold-coast', branchIds: ['gold-coast'], employmentType: 'part_time', positionTitle: 'Bếp' },
+  { id: 'demo-kitchen', name: 'Bếp Demo', email: 'bep@gustino.vn', role: 'kitchen', branchId: 'central-kitchen', branchIds: ['central-kitchen'], employmentType: 'part_time', positionTitle: 'Bếp' },
 ]
 let seededDefaultAccounts = false
 for (const account of defaultAccounts) {
@@ -311,6 +312,12 @@ for (const account of defaultAccounts) {
     }
     if (JSON.stringify(existing) !== JSON.stringify(store.profiles[existingIndex])) seededDefaultAccounts = true
   }
+}
+for (const profile of store.profiles || []) {
+  if (profile.role !== 'kitchen' || profile.branchId === 'central-kitchen') continue
+  profile.branchId = 'central-kitchen'
+  profile.branchIds = ['central-kitchen']
+  seededDefaultAccounts = true
 }
 let writeQueue = Promise.resolve()
 function persist() {
@@ -519,6 +526,12 @@ function canAccessBranch(user, branchId) {
   // từng route vì các danh sách vai trò cho phép ghi không có supmt.
   if (['admin', 'manager', 'kitchen', 'supmt'].includes(user.role)) return true
   return user.branchId === branchId || user.branchIds.includes(branchId)
+}
+
+function canAccessAttendanceBranch(user, branchId) {
+  return user.role === 'kitchen'
+    ? branchId === 'central-kitchen'
+    : canAccessBranch(user, branchId)
 }
 
 function closeOutstandingBagSession(session, userId, note = 'Auto closed.') {
@@ -788,7 +801,7 @@ async function handleApi(request, response, url) {
     const user = actor(request)
     if (!user.id) return json(response, 401, { error: 'Chưa đăng nhập.' })
     const requestedBranchIds = (url.searchParams.get('branchIds') || user.branchId).split(',').filter(Boolean)
-    const allowedBranchIds = ['admin', 'manager', 'supmt'].includes(user.role)
+    const allowedBranchIds = ['admin', 'manager', 'kitchen', 'supmt'].includes(user.role)
       ? requestedBranchIds.filter((id) => canAccessBranch(user, id))
       : [user.branchId]
     const rows = (store.supplyRequests || [])
@@ -1272,8 +1285,8 @@ async function handleApi(request, response, url) {
       if (!name || username.length < 3 || !email.includes('@')) return json(response, 400, { error: 'Tên và tên đăng nhập không hợp lệ.' })
       if (password.length < 6) return json(response, 400, { error: 'Mật khẩu tạm cần ít nhất 6 ký tự.' })
       if (!['manager', 'shift_leader', 'staff', 'cashier', 'kitchen'].includes(input.role)) return json(response, 400, { error: 'Vai trò không hợp lệ.' })
-      const branchlessRole = ['manager', 'kitchen'].includes(input.role)
-      const accountBranchId = branchlessRole ? '' : input.branchId
+      const branchlessRole = input.role === 'manager'
+      const accountBranchId = input.role === 'kitchen' ? 'central-kitchen' : branchlessRole ? '' : input.branchId
       if (!branchlessRole && !canAccessBranch(user, accountBranchId)) return json(response, 403, { error: 'Không có quyền tạo tài khoản tại chi nhánh này.' })
       if ((store.profiles || []).some((item) => String(item.email || '').toLowerCase() === email && item.active !== false)) {
         return json(response, 409, { error: 'Tên đăng nhập này đã có tài khoản.' })
@@ -1329,6 +1342,7 @@ async function handleApi(request, response, url) {
         profile.branchId = patch.branchId
       }
       if (patch.role !== undefined) profile.role = patch.role
+      if (profile.role === 'kitchen') profile.branchId = 'central-kitchen'
       if (patch.employmentType !== undefined) profile.employmentType = patch.employmentType
       if (patch.positionTitle !== undefined) profile.positionTitle = String(patch.positionTitle || '').trim()
       if (patch.avatarUrl !== undefined) profile.avatarUrl = String(patch.avatarUrl || '').trim() || undefined
@@ -1375,7 +1389,7 @@ async function handleApi(request, response, url) {
       const payload = await body(request)
       if (payload.userId !== user.id) return json(response, 403, { error: 'Không được thêm ca cho người khác.' })
       const registration = { ...payload, status: 'approved', reviewedBy: undefined, reviewedAt: undefined, rejectionReason: undefined }
-      if (!canAccessBranch(user, registration.branchId)) return json(response, 403, { error: 'Không có quyền tại chi nhánh này.' })
+      if (!canAccessAttendanceBranch(user, registration.branchId)) return json(response, 403, { error: 'Không có quyền tại chi nhánh này.' })
       const duplicate = store.shiftRegistrations.some((item) =>
         item.userId === user.id && item.workDate === registration.workDate
         && item.startTime === registration.startTime && item.endTime === registration.endTime,
@@ -1392,7 +1406,7 @@ async function handleApi(request, response, url) {
       if (!['admin', 'manager'].includes(user.role) && payload.workDate < currentVietnamDateKey()) {
         return json(response, 409, { error: 'Nhân viên không thể sửa lịch của ngày đã qua.' })
       }
-      if (!canAccessBranch(user, payload.branchId)) return json(response, 403, { error: 'Không có quyền tại chi nhánh này.' })
+      if (!canAccessAttendanceBranch(user, payload.branchId)) return json(response, 403, { error: 'Không có quyền tại chi nhánh này.' })
       store.shiftRegistrations = store.shiftRegistrations.filter((item) =>
         !isReplaceableScheduleRegistration(item, payload),
       )

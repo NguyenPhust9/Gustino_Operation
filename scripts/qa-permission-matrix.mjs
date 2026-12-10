@@ -19,7 +19,7 @@ const managerSections = ['manager-revenue', 'manager-business', 'manager-invento
 function canAccess(role, page) {
   if (page === 'messages') return true
   if (page === 'launcher') return true
-  if (page === 'attendance') return role !== 'kitchen' && role !== 'manager' && role !== 'cashier'
+  if (page === 'attendance') return role !== 'manager' && role !== 'cashier'
   if (page === 'dashboard') return role === 'manager'
   if (page === 'sales') return canUseSales(role)
   if (page === 'my-records') return role === 'staff' || role === 'shift_leader'

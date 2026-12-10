@@ -703,8 +703,8 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   const validBranchIds = new Set(visibleBranches.map((branch) => branch.id))
   const filteredEmployees = employees.filter((employee) =>
     employee.active !== false
-    && (!employee.branchId || validBranchIds.has(employee.branchId) || employee.role === 'admin' || employee.role === 'manager' || employee.role === 'kitchen')
-    && (!branchId || employee.branchId === branchId || employee.role === 'admin' || employee.role === 'manager' || employee.role === 'kitchen')
+    && (!employee.branchId || validBranchIds.has(employee.branchId) || employee.role === 'admin' || employee.role === 'manager')
+    && (!branchId || employee.branchId === branchId || employee.role === 'admin' || employee.role === 'manager')
     && (!employeeId || employee.id === employeeId),
   )
   const payrollProfileCandidates = employees.filter((employee) =>
@@ -718,8 +718,8 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   // vẫn đang tồn tại trong Auth và có thể xóa dứt điểm. Các báo cáo bên trên vẫn
   // dùng filteredEmployees nên không đưa nhân sự inactive vào số liệu vận hành.
   const accountEmployees = employees.filter((employee) =>
-    (!employee.branchId || validBranchIds.has(employee.branchId) || employee.role === 'admin' || employee.role === 'manager' || employee.role === 'kitchen')
-    && (!branchId || employee.branchId === branchId || employee.role === 'admin' || employee.role === 'manager' || employee.role === 'kitchen')
+    (!employee.branchId || validBranchIds.has(employee.branchId) || employee.role === 'admin' || employee.role === 'manager')
+    && (!branchId || employee.branchId === branchId || employee.role === 'admin' || employee.role === 'manager')
     && (!employeeId || employee.id === employeeId)
     && (employee.hasLoginAccount !== false || Boolean(employee.email)),
   )
@@ -1364,7 +1364,9 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     setSavingRoleId(employee.id)
     try {
       await updateEmployeeRole(user, employee.id, role)
-      setEmployees((items) => items.map((item) => item.id === employee.id ? { ...item, role } : item))
+      setEmployees((items) => items.map((item) => item.id === employee.id
+        ? { ...item, role, branchId: role === 'kitchen' ? 'central-kitchen' : role === 'manager' || role === 'supmt' ? undefined : item.branchId }
+        : item))
       setFeedback(`Đã cập nhật ${employee.name} thành ${roleLabel(role)}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể cập nhật phân quyền.')
@@ -1382,7 +1384,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       const employee = await createEmployeeAccount(user, {
         name: accountName.trim(),
         username,
-        branchId: isBranchlessRole(accountRole) ? undefined : accountBranchId,
+        branchId: accountRole === 'kitchen' ? 'central-kitchen' : isBranchlessRole(accountRole) ? undefined : accountBranchId,
         role: accountRole,
         employmentType: accountEmploymentType,
         positionTitle: accountPositionTitle.trim(),
@@ -1541,6 +1543,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   }
 
   async function removeBranchFromOperations(branchToRemove: Branch) {
+    if (branchToRemove.id === 'central-kitchen') return
     if (user.role !== 'admin') {
       setError('Chỉ Admin hệ thống được xóa chi nhánh khỏi danh sách hoạt động.')
       return
@@ -1579,7 +1582,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     try {
       const updated = await updateEmployeeDetails(user, employee.id, {
         ...draft,
-        branchId: employee.role === 'manager' || employee.role === 'kitchen' ? undefined : draft.branchId,
+        branchId: employee.role === 'kitchen' ? 'central-kitchen' : employee.role === 'manager' ? undefined : draft.branchId,
       })
       if (updated.id === user.id) dispatchCurrentUserProfile(user, updated)
       setEmployees((items) => items.map((item) => item.id === employee.id ? { ...item, ...updated } : item))
@@ -3786,7 +3789,9 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                       <section className="admin-crm-profile-panel">
                         <div className="admin-crm-subtitle"><strong>Thông tin công việc</strong><small>Cập nhật hồ sơ của nhân viên này.</small></div>
                         <div className="employee-profile-editor">
-                          {isBranchlessRole(employee.role) ? (
+                          {employee.role === 'kitchen' ? (
+                            <label>Chi nhánh<input value="Bếp trung tâm" disabled /></label>
+                          ) : isBranchlessRole(employee.role) ? (
                             <label>Phạm vi<input value="Tất cả chi nhánh" disabled /></label>
                           ) : (
                             <label>Chi nhánh
@@ -3965,8 +3970,10 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   </label>
                 ) : (
                   <label>Chi nhánh
-                    <select value={accountBranchId} onChange={(event) => setAccountBranchId(event.target.value)}>
-                      {visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    <select value={accountRole === 'kitchen' ? 'central-kitchen' : accountBranchId} disabled={accountRole === 'kitchen'} onChange={(event) => setAccountBranchId(event.target.value)}>
+                      {accountRole === 'kitchen'
+                        ? <option value="central-kitchen">Bếp trung tâm</option>
+                        : visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                     </select>
                   </label>
                 )}
@@ -3974,7 +3981,11 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   <select value={accountRole} onChange={(event) => {
                     const role = event.target.value as Exclude<Role, 'admin'>
                     setAccountRole(role)
+                    if (role !== 'kitchen' && accountBranchId === 'central-kitchen') {
+                      setAccountBranchId(visibleBranches.find((branch) => branch.id !== 'central-kitchen')?.id || '')
+                    }
                     if (role === 'kitchen') {
+                      setAccountBranchId('central-kitchen')
                       setAccountEmploymentType('part_time')
                       setAccountPositionTitle('Bếp')
                     }

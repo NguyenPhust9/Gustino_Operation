@@ -66,7 +66,7 @@ export function BranchesPage({ branches, employees, receipts, from, to, loading,
               <td>
                 <span className="admin-branch-row-actions">
                   <button type="button" className="admin-row-action" onClick={(event) => { event.stopPropagation(); onOpenBranch(branch) }}>Xem →</button>
-                  {onDeleteBranch && (
+                  {onDeleteBranch && branch.id !== 'central-kitchen' && (
                     <button
                       type="button"
                       className="admin-row-action danger"

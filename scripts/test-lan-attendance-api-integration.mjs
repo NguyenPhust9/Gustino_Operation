@@ -189,6 +189,31 @@ try {
   const records = await jsonRequest(`/api/attendance/records?userId=${encodeURIComponent(user.id)}`, { headers })
   assert.equal(records.filter((record) => record.id === recordId).length, 1)
   assert.equal(records.find((record) => record.id === recordId)?.checkOutTime, checkedOut.checkOutTime)
+
+  const kitchen = await jsonRequest('/api/attendance/login', {
+    method: 'POST', body: JSON.stringify({ username: 'bep', password: '123456' }),
+  })
+  assert.equal(kitchen.branchId, 'central-kitchen')
+  const kitchenHeaders = { Authorization: `Bearer ${kitchen.authToken}`, 'Content-Type': 'application/json' }
+  const wrongBranch = await fetch(`${baseUrl}/api/attendance/registrations`, {
+    method: 'POST', headers: kitchenHeaders,
+    body: JSON.stringify({ id: randomUUID(), userId: kitchen.id, branchId: 'gold-coast', workDate: '2099-12-29', startTime: '08:00', endTime: '16:00' }),
+  })
+  assert.equal(wrongBranch.status, 403, 'Bếp chỉ đăng ký ca tại Bếp trung tâm.')
+  const kitchenShift = await jsonRequest('/api/attendance/registrations', {
+    method: 'POST', headers: kitchenHeaders,
+    body: JSON.stringify({ id: randomUUID(), userId: kitchen.id, userName: kitchen.name, branchId: 'central-kitchen', workDate: vietnamDateKey(new Date()), startTime: '08:00', endTime: '16:00', note: '' }),
+  })
+  const kitchenRecord = await jsonRequest('/api/attendance/records', {
+    method: 'POST', headers: kitchenHeaders,
+    body: JSON.stringify({ id: randomUUID(), shiftRegistrationId: kitchenShift.id, branchId: 'gold-coast', selfieUrl: 'test-selfie', checkInLatitude: 10.346, checkInLongitude: 107.084, checkInAccuracy: 12, checkInAddress: 'Bếp trung tâm' }),
+  })
+  assert.equal(kitchenRecord.branchId, 'central-kitchen', 'Chi nhánh chấm công lấy từ ca đã đăng ký.')
+  const kitchenCheckout = await jsonRequest(`/api/attendance/records/${kitchenRecord.id}`, {
+    method: 'PATCH', headers: kitchenHeaders,
+    body: JSON.stringify({ checkOutSelfieUrl: 'test-selfie-out', checkOutLatitude: 10.346, checkOutLongitude: 107.084, checkOutAccuracy: 12, checkOutAddress: 'Bếp trung tâm' }),
+  })
+  assert.ok(kitchenCheckout.checkOutTime)
   console.log('LAN_ATTENDANCE_API_INTEGRATION_OK')
 } finally {
   if (server.exitCode === null) {
