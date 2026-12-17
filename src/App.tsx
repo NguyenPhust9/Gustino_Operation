@@ -3,6 +3,7 @@ import { AppShell, type InventoryTab, type Page } from './components/AppShell'
 import { fetchMovementsDelta, loadLocalUser, saveLocalUser } from './lib/store'
 import { fetchDashboardMovements, invalidateDashboardEvent } from './lib/dashboardData'
 import { reconcileOperationalShift } from './lib/shiftAutoOpen'
+import { isDeputyShiftLeader } from './lib/operationalShiftAssignment'
 import { flushAttendanceOutbox } from './lib/attendance'
 import { attendanceOutboxSendableFastCount } from './lib/attendanceOutbox'
 import { shouldUseLanApi, supabase, uniqueChannelName } from './lib/supabase'
@@ -31,6 +32,7 @@ const MyRecordsPage = lazyWithReload(() => import('./pages/MyRecordsPage').then(
 const TodayPage = lazyWithReload(() => import('./pages/TodayPage').then((module) => ({ default: module.TodayPage })))
 const AttendancePage = lazyWithReload(() => import('./pages/AttendancePage').then((module) => ({ default: module.AttendancePage })))
 const ShiftHandoverPage = lazyWithReload(() => import('./pages/ShiftHandoverPage').then((module) => ({ default: module.ShiftHandoverPage })))
+const OperationsLogbookPage = lazyWithReload(() => import('./pages/OperationsLogbookPage').then((module) => ({ default: module.OperationsLogbookPage })))
 const ManagementPage = lazyWithReload(() => import('./pages/AdminPage').then((module) => ({ default: module.ManagementPage })))
 const KitchenPage = lazyWithReload(() => import('./pages/KitchenPage').then((module) => ({ default: module.KitchenPage })))
 const OrdersPage = lazyWithReload(() => import('./pages/OrdersPage').then((module) => ({ default: module.OrdersPage })))
@@ -566,6 +568,7 @@ function App() {
             onNavigate={navigate}
           />
         )}
+        {page === 'operations-logbook' && user.role === 'shift_leader' && !isDeputyShiftLeader(user) && <OperationsLogbookPage user={user} />}
         {page === 'orders' && <OrdersPage user={user} movements={movements} />}
         {page === 'attendance' && <AttendancePage user={user} movements={movements} onNavigate={navigate} />}
         {page === 'management' && canOpenAdminConsole(user.role) && <ManagementPage user={user} initialSection={mgmtSection} onNavigate={navigate} />}
@@ -640,6 +643,7 @@ function pageFromHash(): Page {
     'report',
     'inventory',
     'handover',
+    'operations-logbook',
     'orders',
     'attendance',
     'management',
@@ -702,6 +706,7 @@ function canAccessPage(user: AppUser, page: Page) {
   if (page === 'report-archive') return canUseManagement(user.role)
   if (page === 'report') return canUseOperations(user.role) || canRoam
   if (page === 'inventory') return canUseOperations(user.role) || canRoam
+  if (page === 'operations-logbook') return user.role === 'shift_leader' && !isDeputyShiftLeader(user)
   // Admin không phải người đặt hàng: admin theo dõi/lọc/xuất đơn ở mục Đặt hàng trong trang
   // Quản trị (#/management/requests), nên không vào trang lập phiếu đặt hàng của chi nhánh.
   if (page === 'orders') return user.role !== 'admin' && (canUseManagement(user.role) || canUseOperations(user.role) || canRoam)

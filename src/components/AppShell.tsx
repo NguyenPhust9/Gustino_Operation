@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useRef } from 'react'
 import { canOpenAdminConsole, canUseAdmin, canUseKitchen, canUseManagement, canUseOperations, canUseSales, displayUserName, isRoamingStaffIdentity, roleLabel } from '../lib/access'
+import { isDeputyShiftLeader } from '../lib/operationalShiftAssignment'
 import { toggleLang, useLang } from '../lib/i18n'
 import { heartbeatActiveUser } from '../lib/activeUsers'
 import {
@@ -37,6 +38,7 @@ export type Page =
   | 'report'
   | 'inventory'
   | 'handover'
+  | 'operations-logbook'
   | 'orders'
   | 'attendance'
   | 'management'
@@ -149,6 +151,12 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Bàn giao ca',
     icon: <IconHandover />,
     canShow: (user) => canUseOperations(user.role) || Boolean(user.canRoamBranches),
+  },
+  {
+    id: 'operations-logbook',
+    label: 'Sổ vận hành',
+    icon: <IconClipboard />,
+    canShow: (user) => user.role === 'shift_leader' && !isDeputyShiftLeader(user),
   },
   {
     id: 'inventory',
