@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { getSaleProducts, productById } from '../lib/constants'
 import { productSaleValues } from '../lib/commission'
 import { createAttendanceReadContext, fetchAttendanceRecords, fetchEmployees, fetchShiftRegistrations, findAttendanceRecordForRegistration } from '../lib/attendance'
-import { burstGuard, createId } from '../lib/browser'
+import { burstGuard, canvasToBlob, createId, decodeImageForCanvas, shareOrDownloadBlob } from '../lib/browser'
 import {
   deleteSalesReceipt,
   fetchSalesReceipts,
@@ -41,6 +41,8 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
   const [receipts, setReceipts] = useState<SalesReceipt[]>([])
   const [lastReceipt, setLastReceipt] = useState<SalesReceipt | null>(null)
   const [sellerEvidenceUrls, setSellerEvidenceUrls] = useState<{ checkIn?: string; checkOut?: string }>({})
+  const [evidenceAction, setEvidenceAction] = useState<'checkIn' | 'checkOut' | null>(null)
+  const [evidenceMessage, setEvidenceMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
   // Id hóa đơn được giữ ổn định cho MỘT lần bấm thanh toán (kể cả khi retry sau
@@ -204,6 +206,7 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
   useEffect(() => {
     let cancelled = false
     setSellerEvidenceUrls({})
+    setEvidenceMessage('')
     if (!selectedSellerRecord) return () => { cancelled = true }
     void Promise.all([
       resolveSalesSelfieUrl(selectedSellerRecord.selfieUrl),
@@ -213,6 +216,61 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
     })
     return () => { cancelled = true }
   }, [selectedSellerRecord?.id, selectedSellerRecord?.selfieUrl, selectedSellerRecord?.checkOutSelfieUrl])
+
+  async function evidenceBlob(url: string) {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('Không tải được ảnh chấm công.')
+    const blob = await response.blob()
+    if (!blob.size || !blob.type.startsWith('image/')) throw new Error('Ảnh chấm công không hợp lệ.')
+    return blob
+  }
+
+  async function evidencePng(url: string) {
+    const blob = await evidenceBlob(url)
+    if (blob.type === 'image/png') return blob
+    const decoded = await decodeImageForCanvas(blob)
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = decoded.width
+      canvas.height = decoded.height
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Không thể xử lý ảnh trên thiết bị này.')
+      context.drawImage(decoded.source, 0, 0)
+      return await canvasToBlob(canvas, 'image/png')
+    } finally {
+      decoded.close()
+    }
+  }
+
+  function copyEvidence(key: 'checkIn' | 'checkOut', url: string) {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+      setEvidenceMessage('Trình duyệt chưa hỗ trợ sao chép ảnh. Hãy dùng Tải ảnh.')
+      return
+    }
+    setEvidenceAction(key)
+    setEvidenceMessage('')
+    // Gọi clipboard.write ngay trong thao tác bấm; Safari mất quyền clipboard nếu chờ fetch trước.
+    void navigator.clipboard.write([new ClipboardItem({ 'image/png': evidencePng(url) })])
+      .then(() => setEvidenceMessage(`Đã sao chép ảnh ${key === 'checkIn' ? 'đầu ca' : 'cuối ca'}.`))
+      .catch(() => setEvidenceMessage('Không sao chép được ảnh. Hãy dùng Tải ảnh hoặc cấp quyền clipboard.'))
+      .finally(() => setEvidenceAction(null))
+  }
+
+  async function downloadEvidence(key: 'checkIn' | 'checkOut', url: string) {
+    setEvidenceAction(key)
+    setEvidenceMessage('')
+    try {
+      const blob = await evidenceBlob(url)
+      const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg'
+      const name = `anh-${key === 'checkIn' ? 'dau' : 'cuoi'}-ca-${selectedDate}-${selectedSeller.employeeId || 'nhan-vien'}.${extension}`
+      const result = await shareOrDownloadBlob(blob, name, { title: 'Ảnh chấm công', text: 'Trên iPhone, chọn “Lưu hình ảnh” hoặc “Lưu vào Tệp”.' })
+      setEvidenceMessage(result === 'shared' ? 'Đã mở bảng lưu ảnh.' : 'Đã bắt đầu tải ảnh.')
+    } catch (error) {
+      setEvidenceMessage(error instanceof Error ? error.message : 'Không tải được ảnh chấm công.')
+    } finally {
+      setEvidenceAction(null)
+    }
+  }
   const sellerMenuProducts = useMemo(() => saleProducts.map((product) => ({
     product,
     inCart: cart[product.id] || 0,
@@ -461,14 +519,23 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
                   ? <img src={sellerEvidenceUrls.checkIn} alt={`Ảnh đầu ca của ${selectedSeller.employeeName}`} />
                   : <div className="seller-attendance-evidence-empty">Chưa có ảnh</div>}
                 <figcaption>Ảnh đầu ca</figcaption>
+                {sellerEvidenceUrls.checkIn && <div className="seller-attendance-evidence-actions">
+                  <button type="button" disabled={evidenceAction !== null} onClick={() => copyEvidence('checkIn', sellerEvidenceUrls.checkIn!)}>Sao chép</button>
+                  <button type="button" disabled={evidenceAction !== null} onClick={() => void downloadEvidence('checkIn', sellerEvidenceUrls.checkIn!)}>Tải ảnh</button>
+                </div>}
               </figure>
               <figure>
                 {sellerEvidenceUrls.checkOut
                   ? <img src={sellerEvidenceUrls.checkOut} alt={`Ảnh cuối ca của ${selectedSeller.employeeName}`} />
                   : <div className="seller-attendance-evidence-empty">Chưa check-out</div>}
                 <figcaption>Ảnh cuối ca</figcaption>
+                {sellerEvidenceUrls.checkOut && <div className="seller-attendance-evidence-actions">
+                  <button type="button" disabled={evidenceAction !== null} onClick={() => copyEvidence('checkOut', sellerEvidenceUrls.checkOut!)}>Sao chép</button>
+                  <button type="button" disabled={evidenceAction !== null} onClick={() => void downloadEvidence('checkOut', sellerEvidenceUrls.checkOut!)}>Tải ảnh</button>
+                </div>}
               </figure>
             </div>
+            {evidenceMessage && <p className="seller-attendance-evidence-message" role="status">{evidenceMessage}</p>}
           </div>
 
           <div className="pos-panel-head">

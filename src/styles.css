@@ -9452,6 +9452,31 @@ img, svg, video, canvas { max-width: 100%; }
   font-weight: 900;
   text-align: center;
 }
+.seller-attendance-evidence-actions {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+}
+.seller-attendance-evidence-actions button {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 3px;
+  border: 1px solid #c7d8c5;
+  border-radius: 8px;
+  background: #fff;
+  color: #23643d;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.seller-attendance-evidence-actions button:disabled { opacity: .55; cursor: wait; }
+.seller-attendance-evidence-message {
+  margin: 8px 0 0;
+  color: #2b6341;
+  font-size: 11px;
+  font-weight: 700;
+}
 .pos-panel-head,
 .bill-head,
 .receipt-history-head {
