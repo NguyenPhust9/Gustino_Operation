@@ -70,7 +70,7 @@ function App() {
   const [movementsStatus, setMovementsStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [inventoryTab, setInventoryTab] = useState<InventoryTab>('overview')
   const [mgmtSection, setMgmtSection] = useState<AdminSection | undefined>(() => managementSectionFromHash())
-  const needsMovements = ['today', 'restaurant', 'report', 'inventory', 'handover', 'orders'].includes(page)
+  const needsMovements = ['today', 'restaurant', 'report', 'inventory', 'handover', 'orders', 'operations-logbook'].includes(page)
 
   // Mốc đồng bộ sổ kho: chi nhánh + dòng mới nhất đã có.
   const movementSyncRef = useRef<{ branchId: string; latestCreatedAt: string } | null>(null)
@@ -568,7 +568,7 @@ function App() {
             onNavigate={navigate}
           />
         )}
-        {page === 'operations-logbook' && user.role === 'shift_leader' && !isDeputyShiftLeader(user) && <OperationsLogbookPage user={user} />}
+        {page === 'operations-logbook' && user.role === 'shift_leader' && !isDeputyShiftLeader(user) && <OperationsLogbookPage user={user} movements={movements} movementsStatus={movementsStatus} onChanged={refreshMovements} />}
         {page === 'orders' && <OrdersPage user={user} movements={movements} />}
         {page === 'attendance' && <AttendancePage user={user} movements={movements} onNavigate={navigate} />}
         {page === 'management' && canOpenAdminConsole(user.role) && <ManagementPage user={user} initialSection={mgmtSection} onNavigate={navigate} />}

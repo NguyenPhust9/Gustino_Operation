@@ -99,6 +99,17 @@ assert.match(
   'Cảnh báo tồn thấp ở màn Nhà hàng phải dùng chung formatStockAmount',
 )
 
+const app = await readPage('App.tsx')
+const logbookPage = await readPage('pages/OperationsLogbookPage.tsx')
+assert.match(app, /'operations-logbook'\]\.includes\(page\)/, 'Sổ vận hành phải bật đồng bộ sổ kho khi mở trang')
+assert.match(app, /<OperationsLogbookPage user=\{user\} movements=\{movements\} movementsStatus=\{movementsStatus\} onChanged=\{refreshMovements\}/,
+  'Sổ vận hành phải nhận số tồn, trạng thái tải và hàm cập nhật cùng nguồn với Kho')
+assert.match(logbookPage, /calculateStock\(movements\)/, 'Sổ vận hành phải tính tồn theo cùng công thức với Kho')
+assert.match(logbookPage, /Tồn \{formatStockAmount\(available, inputProduct\?\.unit \|\| 'kg'\)\}/,
+  'Mẻ rang phải hiển thị tồn chính xác với định dạng chung')
+assert.match(logbookPage, /movementsStatus === 'ready' && <small className=/,
+  'Không được hiển thị tồn 0 trước khi tải xong hoặc khi tải lỗi')
+
 // Không màn nào được quay lại kiểu làm tròn cũ cho số lượng kho.
 for (const [path, pattern, label] of [
   ['pages/RestaurantPage.tsx', /line\.expected\.toFixed\(/, 'Nhà hàng'],

@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { imageFileToDataUrl } from '../lib/browser'
 import { localDateKey } from '../lib/dates'
 import { getProcessInputProducts, getProcessingOutputOptions, productById } from '../lib/constants'
 import { confirmBlockedMessage, confirmRisky } from '../lib/deviceReadiness'
+import { formatQuantity, formatStockAmount } from '../lib/inventoryEntry'
 import { isDeputyShiftLeader } from '../lib/operationalShiftAssignment'
 import { fetchConfiguredProducts } from '../lib/products'
-import { addMovements } from '../lib/store'
+import { addMovements, calculateStock } from '../lib/store'
 import { supabase } from '../lib/supabase'
 import type { AppUser, StockMovement } from '../types'
 import './OperationsLogbookPage.css'
@@ -123,7 +124,12 @@ function balance(row: StockRow) {
   return (values[0] || 0) + (values[1] || 0) - (values[2] || 0) - (values[3] || 0)
 }
 
-export function OperationsLogbookPage({ user }: { user: AppUser }) {
+export function OperationsLogbookPage({ user, movements, movementsStatus, onChanged }: {
+  user: AppUser
+  movements: StockMovement[]
+  movementsStatus: 'loading' | 'ready' | 'error'
+  onChanged: () => Promise<void>
+}) {
   const [date, setDate] = useState(() => localDateKey())
   const [shift, setShift] = useState<1 | 2>(1)
   const [section, setSection] = useState<Section>('opening')
@@ -134,7 +140,8 @@ export function OperationsLogbookPage({ user }: { user: AppUser }) {
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
-  const [, setProductTick] = useState(0)
+  const [productTick, setProductTick] = useState(0)
+  const stock = useMemo(() => calculateStock(movements), [movements, productTick])
 
   useEffect(() => {
     let live = true
@@ -247,6 +254,10 @@ export function OperationsLogbookPage({ user }: { user: AppUser }) {
   }
   async function saveBatches() {
     if (busy || !supabase) return
+    if (movementsStatus !== 'ready' && data.batches.rows.some((row) => row.warehouseLinked && !postedBatchIds.includes(row.id))) {
+      setMessage('Chưa tải được tồn kho thực tế. Hãy tải lại tồn kho trước khi lưu mẻ vào Kho.')
+      return
+    }
     setBusy(true)
     setMessage('')
     try {
@@ -284,7 +295,13 @@ export function OperationsLogbookPage({ user }: { user: AppUser }) {
         setPostedBatchIds([...alreadyPosted])
       }
       setPostedBatchIds([...alreadyPosted])
-      setMessage(linked.length ? `Đã lưu nhật ký và ghi ${linked.length} mẻ vào Kho.` : 'Đã lưu nhật ký; các mẻ cũ chưa được chọn ghi vào Kho.')
+      let refreshed = true
+      if (linked.length) {
+        try { await onChanged() } catch { refreshed = false }
+      }
+      setMessage(linked.length
+        ? refreshed ? `Đã lưu nhật ký và ghi ${linked.length} mẻ vào Kho. Tồn kho đã tải lại.` : `Đã ghi ${linked.length} mẻ vào Kho nhưng chưa tải lại được số tồn. Hãy bấm tải lại tồn kho.`
+        : 'Đã lưu nhật ký; các mẻ cũ chưa được chọn ghi vào Kho.')
     } catch (error) {
       setMessage(`Chưa hoàn tất ghi Kho: ${error instanceof Error ? error.message : 'Lỗi không xác định'}. Các mẻ đã ghi sẽ không bị ghi trùng khi thử lại.`)
     } finally { setBusy(false) }
@@ -326,6 +343,10 @@ export function OperationsLogbookPage({ user }: { user: AppUser }) {
       </div>}
       {section === 'batches' && <div className="logbook-batches">
         <div className="logbook-batch-title"><strong>Rang / chế biến</strong><span>{data.batches.rows.length} mẻ</span></div>
+        {movementsStatus !== 'ready' && <div className="logbook-stock-loading" role="status">
+          {movementsStatus === 'loading' ? 'Đang tải tồn kho thực tế…' : 'Chưa tải được tồn kho thực tế. Không dùng số 0 để ghi mẻ.'}
+          {movementsStatus === 'error' && <button type="button" onClick={() => void onChanged().catch(() => setMessage('Vẫn chưa tải được tồn kho. Hãy kiểm tra kết nối rồi thử lại.'))}>Tải lại tồn kho</button>}
+        </div>}
         <div className="logbook-batch-toolbar">
           <select aria-label="Loại mẻ" disabled={busy} value={data.batches.phase || 'opening'} onChange={(event) => patch('batches', { phase: event.target.value as 'opening' | 'additional' })}>
             <option value="opening">Mẻ đầu ca</option><option value="additional">Mẻ phát sinh</option>
@@ -340,6 +361,9 @@ export function OperationsLogbookPage({ user }: { user: AppUser }) {
           const inputProduct = inputProducts.find((product) => product.id === inputId) || productById(inputId)
           const outputProduct = outputProducts.find((product) => product.id === outputId) || productById(outputId)
           const posted = postedBatchIds.includes(row.id)
+          const available = stock.find((line) => line.product.id === inputId)?.expected || 0
+          const requested = data.batches.rows.filter((item) => item.warehouseLinked && !postedBatchIds.includes(item.id) && batchInputId(item) === inputId)
+            .reduce((sum, item) => sum + (numeric(item.raw) || 0), 0)
           return <article className="logbook-batch" key={row.id}>
             <div className="logbook-batch-head"><strong>Mẻ {index + 1}</strong><button type="button" disabled={busy || posted} onClick={() => patch('batches', { rows: data.batches.rows.filter((item) => item.id !== row.id) })} aria-label={`Xóa mẻ ${index + 1}`}>×</button></div>
             <small className="logbook-batch-phase">{row.phase === 'additional' ? 'Mẻ phát sinh' : 'Mẻ đầu ca'}</small>
@@ -352,6 +376,7 @@ export function OperationsLogbookPage({ user }: { user: AppUser }) {
               </select></label>
               <span className="logbook-batch-quantity"><input inputMode="decimal" disabled={busy || posted} value={row.raw || ''} onChange={(event) => updateBatch(row.id, 'raw', event.target.value)} placeholder="0" aria-label={`Số lượng nguyên liệu mẻ ${index + 1}`} /><b>{inputProduct?.unit || 'kg'}</b></span>
             </div>
+            {movementsStatus === 'ready' && <small className={requested > available ? 'logbook-batch-stock-hint insufficient' : 'logbook-batch-stock-hint'}>Tồn {formatStockAmount(available, inputProduct?.unit || 'kg')} · mẻ chưa lưu dùng {formatQuantity(requested)} {inputProduct?.unit || 'kg'}</small>}
             <div className="logbook-batch-row">
               <label>Thành phẩm<select disabled={busy || posted} value={outputId} onChange={(event) => updateBatch(row.id, 'outputProductId', event.target.value)}>
                 {!outputProducts.some((product) => product.id === outputId) && <option value={outputId}>{outputProduct?.name || outputId || 'Chưa có thành phẩm'}</option>}
