@@ -1,6 +1,6 @@
 import { fetchMyBillReward, getBillSettingsSnapshot } from '../lib/billCommissionSettings'
 import { getKpiSettingsSnapshot, kpiSettingsScope } from '../lib/kpiSettings'
-import { BILL_COMMISSION_START, usesBillCommission } from '../lib/billCommission'
+import { BILL_COMMISSION_START, usesBillCommission, type BillCommission } from '../lib/billCommission'
 import { useKpiSettingsRevision } from '../components/KpiConfigurationBoundary'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { AppUser, WorkShift } from '../types'
@@ -89,6 +89,8 @@ export function MyTimesheetPage({ user }: Props) {
   const [kpiReward, setKpiReward] = useState<PersonalKpiRewardSummary>(EMPTY_KPI_REWARD)
   const [rewardError, setRewardError] = useState('')
   const [rewardLoading, setRewardLoading] = useState(true)
+  const [commissionBills, setCommissionBills] = useState<BillCommission[]>([])
+  const [showCommissionDetails, setShowCommissionDetails] = useState(false)
   const [selectedDate, setSelectedDate] = useState(todayKey)
   const [showLateDetails, setShowLateDetails] = useState(false)
 
@@ -97,6 +99,7 @@ export function MyTimesheetPage({ user }: Props) {
     setError('')
     setRewardLoading(true)
     setRewardError('')
+    setCommissionBills([])
     const { from, to } = monthBounds(month)
     // A commission failure must not discard attendance or keep its calendar loading.
     const loadAttendance = async () => {
@@ -146,6 +149,7 @@ export function MyTimesheetPage({ user }: Props) {
           : EMPTY_KPI_REWARD
         setKpiReward({ ...legacyReward, revenue: legacyReward.revenue + billReward.revenue,
           reward: legacyReward.reward + billReward.reward, achievedDays: legacyReward.achievedDays + billReward.achievedDays })
+        setCommissionBills('bills' in billReward && Array.isArray(billReward.bills) ? billReward.bills : [])
       } catch (reason) {
         setRewardError(reason instanceof Error ? reason.message : 'Không thể tải hoa hồng/KPI.')
       } finally {
@@ -227,6 +231,7 @@ export function MyTimesheetPage({ user }: Props) {
   function changeMonth(amount: number) {
     const nextMonth = amount === 0 ? todayKey.slice(0, 7) : shiftMonth(month, amount)
     setMonth(nextMonth)
+    setShowCommissionDetails(false)
     setSelectedDate(nextMonth === todayKey.slice(0, 7) ? todayKey : `${nextMonth}-01`)
   }
 
@@ -254,9 +259,17 @@ export function MyTimesheetPage({ user }: Props) {
         <article><small>Số ca</small><strong>{summary.shifts}</strong></article>
         {(user.role === 'staff' || user.role === 'shift_leader' || user.role === 'cashier') && (
           <article className={!rewardError && !rewardLoading && kpiReward.reward > 0 ? 'earned' : ''}>
-            <small>{usesBillCommission(user.branchId, `${month}-01`) ? 'Hoa hồng bill' : 'Thưởng KPI'}</small>
-            <strong>{rewardError || rewardLoading ? '—' : formatMoney(kpiReward.reward)}</strong>
-            <span>{rewardLoading ? 'Đang tải hoa hồng/KPI…' : rewardError || (usesBillCommission(user.branchId, `${month}-01`) ? 'Bill trong ngày chi nhánh đạt KPI' : 'Thưởng ngày/tuần đã đạt')}</span>
+            {usesBillCommission(user.branchId, `${month}-01`) ? (
+              <button type="button" className="tsheet-reward-open" disabled={rewardLoading || Boolean(rewardError)}
+                onClick={() => setShowCommissionDetails(true)} aria-haspopup="dialog">
+                <small>Hoa hồng bill</small>
+                <strong>{rewardError || rewardLoading ? '—' : formatMoney(kpiReward.reward)}</strong>
+                <span>{rewardLoading ? 'Đang tải hoa hồng/KPI…' : rewardError || 'Bấm xem chi tiết từng bill'}</span>
+              </button>
+            ) : (
+              <><small>Thưởng KPI</small><strong>{rewardError || rewardLoading ? '—' : formatMoney(kpiReward.reward)}</strong>
+                <span>{rewardLoading ? 'Đang tải hoa hồng/KPI…' : rewardError || 'Thưởng ngày/tuần đã đạt'}</span></>
+            )}
             {rewardError && <button type="button" onClick={() => void load()}>Thử lại hoa hồng</button>}
           </article>
         )}
@@ -273,6 +286,34 @@ export function MyTimesheetPage({ user }: Props) {
           <span>{summary.late ? 'Bấm xem chi tiết' : 'Không có lượt trễ'}</span>
         </button>
       </div>
+
+      {showCommissionDetails && (
+        <div className="tsheet-commission-backdrop" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowCommissionDetails(false)
+        }}>
+          <section className="tsheet-commission-dialog" role="dialog" aria-modal="true" aria-labelledby="tsheet-commission-title"
+            onKeyDown={(event) => { if (event.key === 'Escape') setShowCommissionDetails(false) }}>
+            <header>
+              <div><small>THÁNG {monthNumber}/{yearNumber}</small><h2 id="tsheet-commission-title">Chi tiết hoa hồng bill</h2></div>
+              <button type="button" autoFocus onClick={() => setShowCommissionDetails(false)} aria-label="Đóng chi tiết hoa hồng">×</button>
+            </header>
+            <div className="tsheet-commission-total"><span>Tổng hoa hồng</span><strong>{formatMoney(kpiReward.reward)}</strong></div>
+            <div className="tsheet-commission-list">
+              {commissionBills.length === 0 ? <p>Tháng này chưa có bill hoa hồng.</p> : commissionBills
+                .slice().sort((a, b) => b.businessDate.localeCompare(a.businessDate) || a.id.localeCompare(b.id))
+                .map((bill) => (
+                  <article key={bill.id}>
+                    <div><strong>{formatWorkDate(bill.businessDate)}</strong><small>Bill {bill.id.slice(0, 8)}</small></div>
+                    <div><span>Giá trị bill: {formatMoney(bill.totalAmount)}</span>
+                      <strong>{formatMoney(bill.commission)}</strong>
+                      {!bill.qualified && <small>Ngày chưa đạt KPI chi nhánh</small>}
+                    </div>
+                  </article>
+                ))}
+            </div>
+          </section>
+        </div>
+      )}
 
       {showLateDetails && summary.late > 0 && (
         <section id="tsheet-late-details" className="tsheet-late-details" aria-label="Chi tiết các lượt đi trễ">

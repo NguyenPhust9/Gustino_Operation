@@ -90,5 +90,5 @@ export async function fetchMyBillReward(user: AppUser, from: string, to: string)
       businessDate: String(row.business_date), totalAmount: Number(row.total_amount), commission: Number(row.commission),
       qualified: row.qualified === true, target: 0, branchRevenue: 0 }))
   }
-  return summarizeBillCommissions(bills)
+  return { ...summarizeBillCommissions(bills), bills }
 }
