@@ -991,7 +991,7 @@ function AttendanceAdjustmentForm({ user, onFeedback }: {
  * đúng chi nhánh của mình như cũ.
  */
 function attendanceBranchOptions(user: AppUser) {
-  if (user.role === 'kitchen') return ['central-kitchen']
+  if (user.role === 'kitchen') return [user.branchId || 'central-kitchen']
   if (hasSystemWideScope(user.role) || user.role === 'manager' || user.canRoamBranches || isRoamingStaffIdentity(user)) return permittedBranchIds(user)
   return [user.branchId]
 }

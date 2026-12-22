@@ -1379,12 +1379,13 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     event.preventDefault()
     setAccountBusyId('create')
     try {
+      if (!isBranchlessRole(accountRole) && !accountBranchId) throw new Error('Vui lòng chọn chi nhánh cho nhân viên.')
       const username = validateUsername(accountUsername)
       if (accountPassword.length < 6) throw new Error('Mật khẩu cần ít nhất 6 ký tự.')
       const employee = await createEmployeeAccount(user, {
         name: accountName.trim(),
         username,
-        branchId: accountRole === 'kitchen' ? 'central-kitchen' : isBranchlessRole(accountRole) ? undefined : accountBranchId,
+        branchId: isBranchlessRole(accountRole) ? undefined : accountBranchId,
         role: accountRole,
         employmentType: accountEmploymentType,
         positionTitle: accountPositionTitle.trim(),
@@ -1456,7 +1457,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
 
   function employeeDraft(employee: EmployeeProfile) {
     return employeeDrafts[employee.id] || {
-      branchId: employee.branchId || user.branchId,
+      branchId: employee.branchId || '',
       employmentType: employee.employmentType || (employee.role === 'shift_leader' ? 'leader' : 'part_time'),
       positionTitle: employee.positionTitle || roleLabel(employee.role),
       avatarUrl: employee.avatarUrl || '',
@@ -1580,9 +1581,10 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     setError('')
     setFeedback('')
     try {
+      if (!isBranchlessRole(employee.role) && !draft.branchId) throw new Error('Vui lòng chọn chi nhánh cho nhân viên.')
       const updated = await updateEmployeeDetails(user, employee.id, {
         ...draft,
-        branchId: employee.role === 'kitchen' ? 'central-kitchen' : employee.role === 'manager' ? undefined : draft.branchId,
+        branchId: isBranchlessRole(employee.role) ? undefined : draft.branchId,
       })
       if (updated.id === user.id) dispatchCurrentUserProfile(user, updated)
       setEmployees((items) => items.map((item) => item.id === employee.id ? { ...item, ...updated } : item))
@@ -3789,13 +3791,12 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                       <section className="admin-crm-profile-panel">
                         <div className="admin-crm-subtitle"><strong>Thông tin công việc</strong><small>Cập nhật hồ sơ của nhân viên này.</small></div>
                         <div className="employee-profile-editor">
-                          {employee.role === 'kitchen' ? (
-                            <label>Chi nhánh<input value="Bếp trung tâm" disabled /></label>
-                          ) : isBranchlessRole(employee.role) ? (
+                          {isBranchlessRole(employee.role) ? (
                             <label>Phạm vi<input value="Tất cả chi nhánh" disabled /></label>
                           ) : (
                             <label>Chi nhánh
                               <select value={employeeDraft(employee).branchId} disabled={employee.active === false || savingEmployeeDetailsId === employee.id} onChange={(event) => updateEmployeeDraft(employee, { branchId: event.target.value })}>
+                                {!employee.branchId && <option value="">Chọn chi nhánh</option>}
                                 {visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                               </select>
                             </label>
@@ -3970,10 +3971,9 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   </label>
                 ) : (
                   <label>Chi nhánh
-                    <select value={accountRole === 'kitchen' ? 'central-kitchen' : accountBranchId} disabled={accountRole === 'kitchen'} onChange={(event) => setAccountBranchId(event.target.value)}>
-                      {accountRole === 'kitchen'
-                        ? <option value="central-kitchen">Bếp trung tâm</option>
-                        : visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                    <select value={accountBranchId} onChange={(event) => setAccountBranchId(event.target.value)} required>
+                      <option value="">Chọn chi nhánh</option>
+                      {visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                     </select>
                   </label>
                 )}
@@ -3985,7 +3985,6 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                       setAccountBranchId(visibleBranches.find((branch) => branch.id !== 'central-kitchen')?.id || '')
                     }
                     if (role === 'kitchen') {
-                      setAccountBranchId('central-kitchen')
                       setAccountEmploymentType('part_time')
                       setAccountPositionTitle('Bếp')
                     }

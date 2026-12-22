@@ -38,8 +38,8 @@ Deno.serve(async (request) => {
       const role = String(payload.role || 'staff')
       // SUP MT giám sát toàn hệ thống nên không bắt buộc gán chi nhánh.
       const branchlessRole = role === 'manager' || role === 'supmt'
-      const branchId = role === 'kitchen' ? 'central-kitchen' : branchlessRole ? null : String(payload.branchId || '')
-      const branchName = role === 'kitchen' ? 'Bếp trung tâm' : String(payload.branchName || branchId || '').trim()
+      const branchId = branchlessRole ? null : String(payload.branchId || '')
+      const branchName = String(payload.branchName || branchId || '').trim()
       const employmentType = String(payload.employmentType || (role === 'shift_leader' ? 'leader' : 'part_time'))
       const positionTitle = String(payload.positionTitle || '').trim()
       if (!name || username.length < 3 || !email.includes('@')) return response(400, { error: 'Tên và tên đăng nhập không hợp lệ.' })

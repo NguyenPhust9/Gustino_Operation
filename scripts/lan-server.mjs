@@ -313,12 +313,6 @@ for (const account of defaultAccounts) {
     if (JSON.stringify(existing) !== JSON.stringify(store.profiles[existingIndex])) seededDefaultAccounts = true
   }
 }
-for (const profile of store.profiles || []) {
-  if (profile.role !== 'kitchen' || profile.branchId === 'central-kitchen') continue
-  profile.branchId = 'central-kitchen'
-  profile.branchIds = ['central-kitchen']
-  seededDefaultAccounts = true
-}
 let writeQueue = Promise.resolve()
 function persist() {
   writeQueue = writeQueue.then(async () => {
@@ -530,7 +524,7 @@ function canAccessBranch(user, branchId) {
 
 function canAccessAttendanceBranch(user, branchId) {
   return user.role === 'kitchen'
-    ? branchId === 'central-kitchen'
+    ? branchId === user.branchId
     : canAccessBranch(user, branchId)
 }
 
@@ -1286,7 +1280,8 @@ async function handleApi(request, response, url) {
       if (password.length < 6) return json(response, 400, { error: 'Mật khẩu tạm cần ít nhất 6 ký tự.' })
       if (!['manager', 'shift_leader', 'staff', 'cashier', 'kitchen'].includes(input.role)) return json(response, 400, { error: 'Vai trò không hợp lệ.' })
       const branchlessRole = input.role === 'manager'
-      const accountBranchId = input.role === 'kitchen' ? 'central-kitchen' : branchlessRole ? '' : input.branchId
+      const accountBranchId = branchlessRole ? '' : input.branchId
+      if (!branchlessRole && !accountBranchId) return json(response, 400, { error: 'Vui lòng chọn chi nhánh cho nhân viên.' })
       if (!branchlessRole && !canAccessBranch(user, accountBranchId)) return json(response, 403, { error: 'Không có quyền tạo tài khoản tại chi nhánh này.' })
       if ((store.profiles || []).some((item) => String(item.email || '').toLowerCase() === email && item.active !== false)) {
         return json(response, 409, { error: 'Tên đăng nhập này đã có tài khoản.' })
@@ -1342,7 +1337,8 @@ async function handleApi(request, response, url) {
         profile.branchId = patch.branchId
       }
       if (patch.role !== undefined) profile.role = patch.role
-      if (profile.role === 'kitchen') profile.branchId = 'central-kitchen'
+      if (patch.role === 'kitchen' && patch.branchId === undefined) profile.branchId = 'central-kitchen'
+      if (patch.branchId !== undefined || patch.role === 'kitchen') profile.branchIds = [profile.branchId]
       if (patch.employmentType !== undefined) profile.employmentType = patch.employmentType
       if (patch.positionTitle !== undefined) profile.positionTitle = String(patch.positionTitle || '').trim()
       if (patch.avatarUrl !== undefined) profile.avatarUrl = String(patch.avatarUrl || '').trim() || undefined
