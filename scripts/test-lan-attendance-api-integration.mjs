@@ -214,6 +214,23 @@ try {
     body: JSON.stringify({ checkOutSelfieUrl: 'test-selfie-out', checkOutLatitude: 10.346, checkOutLongitude: 107.084, checkOutAccuracy: 12, checkOutAddress: 'Bếp trung tâm' }),
   })
   assert.ok(kitchenCheckout.checkOutTime)
+
+  const admin = await jsonRequest('/api/attendance/login', {
+    method: 'POST', body: JSON.stringify({ username: 'admin', password: '123456' }),
+  })
+  const transferredKitchen = await jsonRequest(`/api/attendance/employees/${kitchen.id}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${admin.authToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ branchId: 'gold-coast', role: 'staff', positionTitle: 'Part-time' }),
+  })
+  assert.equal(transferredKitchen.branchId, 'gold-coast')
+  assert.equal(transferredKitchen.role, 'staff')
+  assert.equal(transferredKitchen.positionTitle, 'Part-time')
+  const transferredLogin = await jsonRequest('/api/attendance/login', {
+    method: 'POST', body: JSON.stringify({ username: 'bep', password: '123456' }),
+  })
+  assert.equal(transferredLogin.branchId, 'gold-coast')
+  assert.equal(transferredLogin.role, 'staff')
   console.log('LAN_ATTENDANCE_API_INTEGRATION_OK')
 } finally {
   if (server.exitCode === null) {

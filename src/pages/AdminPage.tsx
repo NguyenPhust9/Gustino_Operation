@@ -441,6 +441,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   const [branchDeletingId, setBranchDeletingId] = useState('')
   const [employeeDrafts, setEmployeeDrafts] = useState<Record<string, {
     branchId: string
+    role: Role
     employmentType: EmploymentType
     positionTitle: string
     avatarUrl: string
@@ -1367,6 +1368,11 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
       setEmployees((items) => items.map((item) => item.id === employee.id
         ? { ...item, role, branchId: role === 'kitchen' ? 'central-kitchen' : role === 'manager' || role === 'supmt' ? undefined : item.branchId }
         : item))
+      setEmployeeDrafts((items) => {
+        const next = { ...items }
+        delete next[employee.id]
+        return next
+      })
       setFeedback(`Đã cập nhật ${employee.name} thành ${roleLabel(role)}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể cập nhật phân quyền.')
@@ -1458,6 +1464,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   function employeeDraft(employee: EmployeeProfile) {
     return employeeDrafts[employee.id] || {
       branchId: employee.branchId || '',
+      role: employee.role,
       employmentType: employee.employmentType || (employee.role === 'shift_leader' ? 'leader' : 'part_time'),
       positionTitle: employee.positionTitle || roleLabel(employee.role),
       avatarUrl: employee.avatarUrl || '',
@@ -1582,9 +1589,11 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     setFeedback('')
     try {
       if (!isBranchlessRole(employee.role) && !draft.branchId) throw new Error('Vui lòng chọn chi nhánh cho nhân viên.')
+      const { role, ...details } = draft
       const updated = await updateEmployeeDetails(user, employee.id, {
-        ...draft,
-        branchId: isBranchlessRole(employee.role) ? undefined : draft.branchId,
+        ...details,
+        branchId: isBranchlessRole(role) ? undefined : draft.branchId,
+        ...(role !== employee.role ? { role: role as Exclude<Role, 'admin'> } : {}),
       })
       if (updated.id === user.id) dispatchCurrentUserProfile(user, updated)
       setEmployees((items) => items.map((item) => item.id === employee.id ? { ...item, ...updated } : item))
@@ -3795,7 +3804,17 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                             <label>Phạm vi<input value="Tất cả chi nhánh" disabled /></label>
                           ) : (
                             <label>Chi nhánh
-                              <select value={employeeDraft(employee).branchId} disabled={employee.active === false || savingEmployeeDetailsId === employee.id} onChange={(event) => updateEmployeeDraft(employee, { branchId: event.target.value })}>
+                              <select value={employeeDraft(employee).branchId} disabled={employee.active === false || savingEmployeeDetailsId === employee.id} onChange={(event) => {
+                                const nextBranchId = event.target.value
+                                if (employee.role === 'kitchen') {
+                                  const employmentType = employeeDraft(employee).employmentType
+                                  updateEmployeeDraft(employee, {
+                                    branchId: nextBranchId,
+                                    role: nextBranchId === 'central-kitchen' ? 'kitchen' : 'staff',
+                                    positionTitle: nextBranchId === 'central-kitchen' ? 'Bếp' : employmentType === 'leader' ? 'Ca trưởng' : employmentType === 'full_time' ? 'Full-time' : 'Part-time',
+                                  })
+                                } else updateEmployeeDraft(employee, { branchId: nextBranchId })
+                              }}>
                                 {!employee.branchId && <option value="">Chọn chi nhánh</option>}
                                 {visibleBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                               </select>
@@ -3818,7 +3837,10 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                               <option value="part_time">Part-time</option>
                             </select>
                           </label>
-                          <label>Vị trí<input value={employeeDraft(employee).positionTitle} disabled={employee.active === false || savingEmployeeDetailsId === employee.id} onChange={(event) => updateEmployeeDraft(employee, { positionTitle: event.target.value })} /></label>
+                          <label>Vị trí
+                            <input value={employeeDraft(employee).positionTitle} disabled={employee.active === false || savingEmployeeDetailsId === employee.id} onChange={(event) => updateEmployeeDraft(employee, { positionTitle: event.target.value })} />
+                            {employee.role === 'kitchen' && employeeDraft(employee).role === 'staff' && <small>Vai trò sẽ đổi thành Nhân viên khi lưu hồ sơ.</small>}
+                          </label>
                           <label>Ảnh đại diện<input type="file" accept="image/*" disabled={employee.active === false || savingEmployeeDetailsId === employee.id} onChange={(event) => void updateEmployeeAvatar(employee, event.target.files?.[0])} /></label>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                             <input
