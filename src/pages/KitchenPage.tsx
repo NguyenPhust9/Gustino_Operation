@@ -1,13 +1,17 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { branchName as configuredBranchName } from '../lib/branches'
 import { permittedBranchIds } from '../lib/attendance'
 import { T, useLang } from '../lib/i18n'
 import { supabase, uniqueChannelName } from '../lib/supabase'
 import { burstGuard } from '../lib/browser'
+import { localDateKey } from '../lib/dates'
 import {
+  compareSupplyOrdersByDelivery,
   fetchSupplyRequests,
   formatSupplyRequestDelivery as formatRequestedDelivery,
-  updateSupplyRequestStatus,
+  groupSupplyOrders,
+  updateSupplyRequestsStatus,
+  type SupplyOrder,
   type SupplyDeliveryPeriod,
   type SupplyRequest,
   type SupplyRequestStatus,
@@ -31,7 +35,7 @@ export function KitchenPage({ user }: Props) {
   const [historyRevision, setHistoryRevision] = useState(0)
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState('')
-  const [busyId, setBusyId] = useState('')
+  const [busyIds, setBusyIds] = useState<string[]>([])
   const [kitchenHistoryStatus, setKitchenHistoryStatus] = useState<'all' | SupplyRequestStatus>('all')
   const [kitchenHistoryDeliveryDate, setKitchenHistoryDeliveryDate] = useState('')
   const [kitchenHistoryDeliveryPeriod, setKitchenHistoryDeliveryPeriod] = useState<'all' | SupplyDeliveryPeriod>('all')
@@ -131,19 +135,24 @@ export function KitchenPage({ user }: Props) {
     }
   }, [])
 
-  async function changeStatus(request: SupplyRequest, status: SupplyRequestStatus) {
-    setBusyId(request.id)
+  async function changeStatus(targets: SupplyRequest[], status: SupplyRequestStatus) {
+    if (status === 'cancelled') {
+      const names = targets.map((item) => `${item.productName} (${formatQuantity(item.quantity)} ${item.unit})`).join('\n')
+      if (!window.confirm(`${lang === 'en' ? 'Cancel' : 'Hủy'} ${targets.length} ${lang === 'en' ? 'item(s)' : 'món'} · ${branchName(targets[0].branchId)}?\n${names}`)) return
+    }
+    const ids = targets.map((item) => item.id)
+    setBusyIds(ids)
     try {
-      await updateSupplyRequestStatus(user, request.id, status)
+      await updateSupplyRequestsStatus(user, ids, status)
+      const updatedAt = new Date().toISOString()
+      const applyStatus = (item: SupplyRequest) => ids.includes(item.id) ? { ...item, status, updatedAt } : item
       setRequests((items) => {
-        const nextItems = items.map((item) =>
-          item.id === request.id ? { ...item, status, updatedAt: new Date().toISOString() } : item,
-        ).filter((item) => item.status === 'pending' || item.status === 'acknowledged')
+        const nextItems = items.map(applyStatus)
+          .filter((item) => item.status === 'pending' || item.status === 'acknowledged')
         if (!nextItems.some((item) => item.status === 'pending')) stopKitchenBell()
         return nextItems
       })
-      setHistoryRequests((items) => items.map((item) => item.id === request.id
-        ? { ...item, status, updatedAt: new Date().toISOString() } : item))
+      setHistoryRequests((items) => items.map(applyStatus))
       if (status === 'acknowledged' || status === 'cancelled' || status === 'fulfilled') stopKitchenBell()
       setFeedback(status === 'acknowledged'
         ? tx.kitchenAcceptedFeedback
@@ -152,16 +161,17 @@ export function KitchenPage({ user }: Props) {
           : tx.kitchenFinishedFeedback)
     } catch (reason) {
       setFeedback(reason instanceof Error ? reason.message : tx.kitchenUpdateError)
+      void refresh().catch(() => {})
     } finally {
-      setBusyId('')
+      setBusyIds([])
     }
   }
 
   const isManager = user.role === 'manager' || user.role === 'admin'
-  const pending = requests.filter((item) => item.status === 'pending')
-  const acknowledged = requests.filter((item) => item.status === 'acknowledged')
-  const fulfilled = historyRequests.filter((item) => item.status === 'fulfilled')
-  const cancelled = historyRequests.filter((item) => item.status === 'cancelled')
+  const pending = useMemo(() => groupSupplyOrders(requests.filter((item) => item.status === 'pending')).sort(compareSupplyOrdersByDelivery), [requests])
+  const acknowledged = useMemo(() => groupSupplyOrders(requests.filter((item) => item.status === 'acknowledged')).sort(compareSupplyOrdersByDelivery), [requests])
+  const fulfilled = useMemo(() => groupSupplyOrders(historyRequests.filter((item) => item.status === 'fulfilled')), [historyRequests])
+  const cancelled = useMemo(() => groupSupplyOrders(historyRequests.filter((item) => item.status === 'cancelled')), [historyRequests])
   const cancelFeedback = lang === 'en' ? 'Kitchen order cancelled.' : 'Đã hủy đơn đặt bếp.'
   const cancelLabel = lang === 'en' ? 'Cancel order' : 'Hủy đơn'
   const cancelledTitle = lang === 'en' ? 'Cancelled' : 'Đã hủy'
@@ -198,7 +208,7 @@ export function KitchenPage({ user }: Props) {
           <span className="eyebrow dark">{isManager ? 'QUẢN LÝ ĐẶT BẾP' : tx.kitchenEyebrow}</span>
           <h1>{isManager ? 'Toàn bộ đơn đặt bếp' : tx.kitchenHeading}</h1>
           <p>{isManager
-            ? `Theo dõi và xử lý đơn từ ${branchIds.length} chi nhánh. ${requests.length} đơn đang xử lý · ${pending.length} chờ xác nhận.`
+            ? `Theo dõi và xử lý đơn từ ${branchIds.length} chi nhánh. ${pending.length + acknowledged.length} đơn đang xử lý · ${pending.length} chờ xác nhận.`
             : tx.kitchenHint}</p>
         </div>
       </header>
@@ -222,8 +232,10 @@ export function KitchenPage({ user }: Props) {
         <KitchenColumn
           title={tx.kitchenNewOrders}
           emptyText={loading ? tx.kitchenLoading : tx.kitchenNoNew}
-          requests={pending}
-          busyId={busyId}
+          orders={pending}
+          byDelivery
+          busyIds={busyIds}
+          branchIds={branchIds}
           nextLabel={tx.kitchenAccept}
           savingLabel={tx.kitchenSaving}
           cancelLabel={cancelLabel}
@@ -233,8 +245,10 @@ export function KitchenPage({ user }: Props) {
         <KitchenColumn
           title={tx.kitchenInProgress}
           emptyText={tx.kitchenNoWorking}
-          requests={acknowledged}
-          busyId={busyId}
+          orders={acknowledged}
+          byDelivery
+          busyIds={busyIds}
+          branchIds={branchIds}
           nextLabel={tx.kitchenFinish}
           savingLabel={tx.kitchenSaving}
           cancelLabel={cancelLabel}
@@ -244,15 +258,17 @@ export function KitchenPage({ user }: Props) {
         {historyOpen && <KitchenColumn
           title={tx.kitchenCompleted}
           emptyText={tx.kitchenNoDone}
-          requests={fulfilled}
-          busyId={busyId}
+          orders={fulfilled}
+          busyIds={busyIds}
+          branchIds={branchIds}
           savingLabel={tx.kitchenSaving}
         />}
         {historyOpen && <KitchenColumn
           title={cancelledTitle}
           emptyText={cancelledEmpty}
-          requests={cancelled}
-          busyId={busyId}
+          orders={cancelled}
+          busyIds={busyIds}
+          branchIds={branchIds}
           savingLabel={tx.kitchenSaving}
         />}
       </section>
@@ -334,8 +350,10 @@ export function KitchenPage({ user }: Props) {
 function KitchenColumn({
   title,
   emptyText,
-  requests,
-  busyId,
+  orders,
+  branchIds,
+  busyIds,
+  byDelivery,
   nextLabel,
   savingLabel,
   cancelLabel,
@@ -344,52 +362,86 @@ function KitchenColumn({
 }: {
   title: string
   emptyText: string
-  requests: SupplyRequest[]
-  busyId: string
+  orders: SupplyOrder[]
+  branchIds: string[]
+  busyIds: string[]
+  /** Chèn tiêu đề theo lịch nhận (danh sách phải được sắp theo lịch nhận trước). */
+  byDelivery?: boolean
   nextLabel?: string
   savingLabel: string
   cancelLabel?: string
-  onNext?: (request: SupplyRequest) => void
-  onCancel?: (request: SupplyRequest) => void
+  onNext?: (request: SupplyRequest[]) => void
+  onCancel?: (request: SupplyRequest[]) => void
 }) {
+  const lang = useLang()
+  const en = lang === 'en'
+  const itemCount = orders.reduce((sum, order) => sum + order.items.length, 0)
   return (
     <div className="kitchen-column">
       <div className="kitchen-column-head">
         <h2>{title}</h2>
-        <span>{requests.length}</span>
+        <span className="kt-count">{orders.length} {en ? 'orders' : 'đơn'} · {itemCount} {en ? 'items' : 'món'}</span>
       </div>
-      <div className="kitchen-order-list">
-        {requests.map((request) => (
-          <article key={request.id} className={`kitchen-order-card ${request.status}`}>
-            <div className="kitchen-order-top">
-              <strong>{request.productName}</strong>
-              <span>{formatTime(request.createdAt)}</span>
-            </div>
-            <p>{formatQuantity(request.quantity)} {request.unit}</p>
-            <small>{branchName(request.branchId)} · {request.requestedByName}</small>
-            <small>Ngày đặt: {formatDateTime(request.createdAt)}</small>
-            <strong className="kitchen-order-delivery">Nhận dự kiến: {formatRequestedDelivery(request)}</strong>
-            {request.note && <em>{request.note}</em>}
-            {(nextLabel || cancelLabel) && (
-              <div className="kitchen-order-actions">
-                {nextLabel && onNext && (
-                  <button className="primary-button" disabled={busyId === request.id} onClick={() => onNext(request)}>
-                    {busyId === request.id ? savingLabel : nextLabel}
-                  </button>
+      <div className="kt-orders">
+        {orders.map((order, index) => {
+          const delivery = formatRequestedDelivery(order)
+          const showHeading = byDelivery && (index === 0 || formatRequestedDelivery(orders[index - 1]) !== delivery)
+          const due = deliveryDue(order.requestedDeliveryDate, en)
+          const busy = order.items.some((item) => busyIds.includes(item.id))
+          const branchTone = Math.max(0, branchIds.indexOf(order.branchId)) % 6
+          return (
+            <Fragment key={order.key}>
+              {showHeading && (
+                <h3 className={`kt-delivery${due?.late ? ' late' : ''}`}>
+                  {en ? 'Deliver' : 'Giao'} {delivery}{due && <b>{due.label}</b>}
+                </h3>
+              )}
+              <article className={`kt-order tone-${branchTone}`}>
+                <header>
+                  <strong>{branchName(order.branchId)}</strong>
+                  <span>{order.items.length} {en ? 'items' : 'món'}</span>
+                  <small>{order.requestedByName} · {en ? 'ordered' : 'đặt'} {formatDateTime(order.createdAt)}</small>
+                  {!byDelivery && <small>{en ? 'Delivery' : 'Nhận'}: {delivery}</small>}
+                </header>
+                <ul>
+                  {order.items.map((item) => (
+                    <li key={item.id}>
+                      <span className="kt-name">{item.productName}</span>
+                      <b>{formatQuantity(item.quantity)} <i>{item.unit}</i></b>
+                      {item.note && <em>{en ? 'Note' : 'Ghi chú'}: {item.note}</em>}
+                      {order.items.length > 1 && onNext && onCancel && (
+                        <div className="kt-item-actions">
+                          <button type="button" disabled={busy} aria-label={`${nextLabel}: ${item.productName}`} onClick={() => onNext([item])}>{item.status === 'pending' ? (en ? 'Confirm item' : 'Xác nhận món') : (en ? 'Item sent' : 'Đã gửi món')}</button>
+                          <button type="button" className="cancel" disabled={busy} aria-label={`${cancelLabel}: ${item.productName}`} onClick={() => onCancel([item])}>{en ? 'Cancel item' : 'Hủy món'}</button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {onNext && onCancel && (
+                  <footer>
+                    <button type="button" className="kt-next" disabled={busy} onClick={() => onNext(order.items)}>
+                      {busy ? savingLabel : order.items.length > 1 ? `${nextLabel} (${order.items.length} ${en ? 'items' : 'món'})` : nextLabel}
+                    </button>
+                    <button type="button" className="kt-cancel" disabled={busy} onClick={() => onCancel(order.items)}>{cancelLabel}</button>
+                  </footer>
                 )}
-                {cancelLabel && onCancel && (
-                  <button className="secondary-button danger-lite" disabled={busyId === request.id} onClick={() => onCancel(request)}>
-                    {busyId === request.id ? savingLabel : cancelLabel}
-                  </button>
-                )}
-              </div>
-            )}
-          </article>
-        ))}
-        {!requests.length && <p className="empty-copy">{emptyText}</p>}
+              </article>
+            </Fragment>
+          )
+        })}
+        {!orders.length && <p className="empty-copy">{emptyText}</p>}
       </div>
     </div>
   )
+}
+
+function deliveryDue(date: string | undefined, en: boolean) {
+  if (!date) return undefined
+  const today = localDateKey()
+  if (date < today) return { label: en ? 'Overdue' : 'Quá ngày', late: true }
+  if (date === today) return { label: en ? 'Today' : 'Hôm nay', late: false }
+  return undefined
 }
 
 function notifyKitchen(request: SupplyRequest | undefined, tx: typeof T[keyof typeof T]) {
@@ -472,10 +524,6 @@ function playFallbackBell() {
 
 function branchName(branchId: string) {
   return configuredBranchName(branchId) || branchId
-}
-
-function formatTime(value: string) {
-  return new Date(value).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
 }
 
 function formatDateTime(value: string) {

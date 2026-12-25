@@ -195,6 +195,71 @@ export async function updateSupplyRequestStatus(
   if (error) throw new Error(error.message)
 }
 
+/** Đổi trạng thái cả phiếu đặt: một lệnh duy nhất nên không có chuyện nửa phiếu được, nửa phiếu lỗi. */
+export async function updateSupplyRequestsStatus(
+  user: AppUser,
+  requestIds: string[],
+  status: SupplyRequestStatus,
+): Promise<void> {
+  if (!requestIds.length) return
+  if (requestIds.length === 1 || shouldUseLanApi(user)) {
+    for (const id of requestIds) await updateSupplyRequestStatus(user, id, status)
+    return
+  }
+  const { error } = await supabase!
+    .from('supply_requests')
+    .update({ status, updated_at: new Date().toISOString() })
+    .in('id', requestIds)
+  if (error) throw new Error(error.message)
+}
+
+export interface SupplyOrder {
+  key: string
+  branchId: string
+  requestedByName: string
+  createdAt: string
+  requestedDeliveryDate?: string
+  requestedDeliveryPeriod?: SupplyDeliveryPeriod
+  items: SupplyRequest[]
+}
+
+/**
+ * Gộp các món của CÙNG MỘT LẦN ĐẶT thành một phiếu. Mỗi món là một dòng riêng trong
+ * `supply_requests`, nhưng các món gửi cùng lúc được ghi bằng một lệnh nên trùng tuyệt
+ * đối `createdAt`. Món bị ca trưởng dời lịch nhận thì tách phiếu.
+ */
+export function groupSupplyOrders(requests: SupplyRequest[]): SupplyOrder[] {
+  const orders = new Map<string, SupplyOrder>()
+  requests.forEach((request) => {
+    const key = [
+      request.branchId, request.requestedBy || request.requestedByName, request.createdAt,
+      request.requestedDeliveryDate || '', request.requestedDeliveryPeriod || '',
+    ].join('|')
+    const order = orders.get(key)
+    if (order) order.items.push(request)
+    else orders.set(key, {
+      key,
+      branchId: request.branchId,
+      requestedByName: request.requestedByName,
+      createdAt: request.createdAt,
+      requestedDeliveryDate: request.requestedDeliveryDate,
+      requestedDeliveryPeriod: request.requestedDeliveryPeriod,
+      items: [request],
+    })
+  })
+  return Array.from(orders.values())
+}
+
+const DELIVERY_PERIOD_ORDER: Record<SupplyDeliveryPeriod, number> = { morning: 0, noon: 1, afternoon: 2 }
+
+/** Cần giao sớm nhất lên trước; cùng lịch thì ai đặt trước làm trước; chưa hẹn ngày xuống cuối. */
+export function compareSupplyOrdersByDelivery(a: SupplyOrder, b: SupplyOrder) {
+  return (a.requestedDeliveryDate || '9999').localeCompare(b.requestedDeliveryDate || '9999')
+    || (a.requestedDeliveryPeriod ? DELIVERY_PERIOD_ORDER[a.requestedDeliveryPeriod] : 3)
+      - (b.requestedDeliveryPeriod ? DELIVERY_PERIOD_ORDER[b.requestedDeliveryPeriod] : 3)
+    || a.createdAt.localeCompare(b.createdAt)
+}
+
 export async function acknowledgeSupplyRequest(user: AppUser, requestId: string): Promise<void> {
   await updateSupplyRequestStatus(user, requestId, 'acknowledged')
 }

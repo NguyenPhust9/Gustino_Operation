@@ -4833,29 +4833,6 @@ textarea { min-height: 100px; resize: vertical; }
 .kitchen-column-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 13px; }
 .kitchen-column-head h2 { margin: 0; font-size: 20px; letter-spacing: -.03em; }
 .kitchen-column-head span { min-width: 34px; height: 34px; border-radius: 999px; display: grid; place-items: center; background: #eef3f6; font-weight: 900; }
-.kitchen-order-list { display: grid; gap: 12px; }
-.kitchen-order-card {
-  display: grid; gap: 8px; padding: 15px; border-radius: 16px; border: 1px solid var(--line); background: #fbfcfd;
-}
-.kitchen-order-card.pending { border-color: #f1d594; background: #fff7df; box-shadow: inset 4px 0 0 #f2b544; }
-.kitchen-order-card.acknowledged { border-color: #dce8ac; background: #fbfdf1; }
-.kitchen-order-card.cancelled { border-color: #f2bfd0; background: #fff5f7; opacity: .78; }
-.kitchen-column:first-child .kitchen-order-card.pending { animation: kitchen-card-pop 1.2s ease-in-out infinite; }
-.kitchen-order-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
-.kitchen-order-top strong { font-size: 18px; line-height: 1.2; }
-.kitchen-order-top span { color: #95660e; font-size: 12px; font-weight: 900; white-space: nowrap; }
-.kitchen-order-card p { margin: 0; font-size: 28px; font-weight: 900; letter-spacing: -.04em; }
-.kitchen-order-card small { color: var(--muted); font-size: 12px; }
-.kitchen-order-delivery {
-  display: block; padding: 9px 10px; border: 1px solid #dfebac; border-radius: 11px;
-  background: #f5fadf; color: #526a13; font-size: 12px;
-}
-.kitchen-order-card em {
-  display: block; padding: 10px; border-radius: 12px; background: rgba(255,255,255,.72);
-  color: #536477; font-size: 12px; font-style: normal;
-}
-.kitchen-order-actions { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
-.kitchen-order-card button { margin-top: 4px; width: 100%; min-height: 48px; }
 .danger-lite { border-color: #f0bdca !important; background: #fff1f4 !important; color: #b51f42 !important; }
 .kitchen-history-section {
   margin-top: 22px; padding: 20px; border: 1px solid #dfe8c1; border-radius: 22px;
@@ -4889,10 +4866,6 @@ textarea { min-height: 100px; resize: vertical; }
 @keyframes kitchen-alert-pulse {
   0%, 100% { transform: translateY(0); box-shadow: 0 20px 45px rgba(225,128,16,.18); }
   50% { transform: translateY(-2px); box-shadow: 0 25px 55px rgba(225,128,16,.28); }
-}
-@keyframes kitchen-card-pop {
-  0%, 100% { border-color: #f1d594; }
-  50% { border-color: #e27e22; box-shadow: inset 4px 0 0 #e27e22, 0 10px 24px rgba(226,126,34,.16); }
 }
 
 /* ===== LANGUAGE TOGGLE (mobile header) ===== */
