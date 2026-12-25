@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register'
 import App from './App'
 import { GlobalLoadingOverlay } from './components/GlobalLoadingOverlay'
 import './styles.css'
+import './pages/SalesPage.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

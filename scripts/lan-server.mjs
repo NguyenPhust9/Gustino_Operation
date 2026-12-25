@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
 import { calculateBillCommissions, DECEMBER_BILL_POLICIES, validateBillPolicy } from '../src/lib/billCommission.ts'
+import { calculateReceiptDiscount } from '../src/lib/receiptDiscount.ts'
 
 try {
   process.loadEnvFile?.('.env.local')
@@ -936,13 +937,11 @@ async function handleApi(request, response, url) {
       return json(response, 409, { error: 'Hoa don da ton tai.' })
     }
     const totalQuantity = Number(receipt.totalQuantity || receipt.lines.reduce((sum, line) => sum + Number(line.quantity || 0), 0))
-    const totalAmount = Number(receipt.totalAmount || receipt.lines.reduce((sum, line) => sum + Number(line.total || 0), 0))
     const row = {
       ...receipt,
       sellerKey: receipt.sellerKey || receipt.sellerId || String(receipt.sellerName || '').trim().toLowerCase(),
       sellerName: String(receipt.sellerName || user.id),
       totalQuantity,
-      totalAmount,
       createdBy: receipt.createdBy || user.id,
       createdByName: receipt.createdByName || user.id,
       createdAt: receipt.createdAt || new Date().toISOString(),
@@ -956,6 +955,13 @@ async function handleApi(request, response, url) {
       })).filter((line) => line.productId && line.quantity > 0),
     }
     if (!row.lines.length) return json(response, 400, { error: 'Hoa don chua co mon.' })
+    try {
+      const subtotal = row.lines.reduce((sum, line) => sum + line.total, 0)
+      if (row.lines.some((line) => !Number.isFinite(line.total) || line.total < 0)) throw new Error('Thành tiền sản phẩm không hợp lệ.')
+      Object.assign(row, calculateReceiptDiscount(subtotal, receipt.discountType ?? null, receipt.discountValue ?? 0))
+    } catch (error) {
+      return json(response, 400, { error: error.message })
+    }
     delete row.stockMovements
     store.salesReceipts.unshift(row)
     // Ban hang phai tru kho theo cong thuc mon (BUG-115). May chu LAN khong co danh

@@ -12,6 +12,7 @@ import { fetchBagAllocations, fetchBagShiftSessions, latestOwnedBagShiftSession,
 import { sessionScopeWindow, timestampInScopeWindow } from '../lib/shiftReportScope'
 import { clearHandoverReportRequest, readHandoverReportRequest, writeHandoverReportRequest, type HandoverReportRequest } from '../lib/handoverReportRequest'
 import { fetchSalesReceipts, type SalesReceipt } from '../lib/salesReceipts'
+import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { supabase, uniqueChannelName } from '../lib/supabase'
 import { localDateKey } from '../lib/dates'
 import { burstGuard, canvasToBlob, shareOrDownloadBlob } from '../lib/browser'
@@ -1397,7 +1398,7 @@ function mergeReceiptProductRows(rows: ProductReportRow[], receipts: SalesReceip
   const merged = new Map(rows.map((row) => [row.productId, { ...row }]))
   const receiptRows = new Map<string, { name: string; quantity: number; total: number }>()
   receipts.forEach((receipt) => {
-    const directLines = receipt.lines.filter((line) => !line.allocationId)
+    const directLines = receiptRevenueLines(receipt).filter((line) => !line.allocationId)
     directLines.forEach((line) => {
       const current = receiptRows.get(line.productId) || { name: line.productName, quantity: 0, total: 0 }
       current.quantity += line.quantity
@@ -1545,7 +1546,7 @@ const productRow = current.productMap.get(allocation.productId) || {
     const employeeKey = receipt.sellerId || receipt.sellerKey || normalizeName(receipt.sellerName)
     const registration = registrationByEmployee.get(employeeKey) || registrationByName.get(normalizeName(receipt.sellerName))
     const current = ensureRow(receipt.branchId, employeeKey, receipt.sellerName, registration)
-    const directLines = receipt.lines.filter((line) => !line.allocationId)
+    const directLines = receiptRevenueLines(receipt).filter((line) => !line.allocationId)
     if (!directLines.length && (current.revenue > 0 || current.sold > 0)) return
     const soldQuantity = directLines.length
       ? directLines.reduce((sum, line) => sum + line.quantity, 0)

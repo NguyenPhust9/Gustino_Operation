@@ -59,6 +59,7 @@ import { buildDailyKpiWorkbook } from '../lib/kpiDailyWorkbook'
 import { DEFAULT_COMMISSION_RATE, DEFAULT_REVENUE_TARGET, dailyKpiBonus, employeeKpiKey, employeePeriodRevenueTarget, kpiRank, loadEmployeeRevenueTargets, fetchCommissionRules, fetchEmployeeKpiTargets, productSaleValues, saveCommissionRule, saveEmployeeRevenueTarget, soldBagQuantity, summarizeEmployeeBagSales, weeklyKpiBonus } from '../lib/commission'
 import { buildDailyRevenueRows } from '../lib/revenue'
 import { fetchSalesReceiptsRange, type SalesReceipt } from '../lib/salesReceipts'
+import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { emailToUsername, validateUsername } from '../lib/authIdentity'
 import { fetchSupplyRequests, formatSupplyRequestDelivery, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
 import { fetchActiveUsers } from '../lib/activeUsers'
@@ -4682,7 +4683,7 @@ function buildBusinessProductRows(
     && receipt.businessDate >= filters.from
     && receipt.businessDate <= filters.to,
   )
-  const receiptLines = scopedReceipts.flatMap((receipt) => receipt.lines)
+  const receiptLines = scopedReceipts.flatMap(receiptRevenueLines)
   if (receiptLines.length) {
     for (const line of receiptLines) {
       const productId = line.productId || line.productName
@@ -4843,7 +4844,8 @@ function buildDailyEmployeeKpiRows(
 
   receipts.forEach((receipt) => {
     const billMode = usesBillCommission(receipt.branchId, receipt.businessDate)
-    const directLines = billMode ? receipt.lines : receipt.lines.filter((line) => !line.allocationId)
+    const revenueLines = receiptRevenueLines(receipt)
+    const directLines = billMode ? revenueLines : revenueLines.filter((line) => !line.allocationId)
     if (!billMode && !directLines.length) return
     const employee = receipt.sellerId
       ? employees.find((item) => item.id === receipt.sellerId)
@@ -5462,7 +5464,8 @@ function buildCommissionRows(
 
   receipts.forEach((receipt) => {
     const billMode = usesBillCommission(receipt.branchId, receipt.businessDate)
-    const directLines = billMode ? receipt.lines : receipt.lines.filter((line) => !line.allocationId)
+    const revenueLines = receiptRevenueLines(receipt)
+    const directLines = billMode ? revenueLines : revenueLines.filter((line) => !line.allocationId)
     if (!billMode && !directLines.length) return
     const employee = receipt.sellerId
       ? employees.find((item) => item.id === receipt.sellerId)

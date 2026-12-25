@@ -1,5 +1,6 @@
 import { productSaleValues, soldBagQuantity } from './commission'
 import type { SalesReceipt, SalesReceiptLine } from './salesReceipts'
+import { receiptRevenueLines } from './receiptDiscount'
 import type { BagAllocation } from '../types'
 import { calculateBillCommissions, usesBillCommission } from './billCommission'
 
@@ -72,7 +73,8 @@ export function buildEmployeeCompetitionRevenueSources(
     ) return []
     // Các dòng đã có allocationId đã được tính từ phiếu giao túi; chỉ lấy dòng bán trực tiếp
     // để drill-down đối chiếu đúng với buildCommissionRows và không cộng doanh thu hai lần.
-    const directLines = billMode ? receipt.lines : receipt.lines.filter((line) => !line.allocationId)
+    const revenueLines = receiptRevenueLines(receipt)
+    const directLines = billMode ? revenueLines : revenueLines.filter((line) => !line.allocationId)
     if (!billMode && !directLines.length) return []
     const bill = billCommissions.get(receipt.id)
     return [{

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getSaleProducts, productById } from '../lib/constants'
 import { productSaleValues } from '../lib/commission'
+import { calculateReceiptDiscount, type ReceiptDiscountType } from '../lib/receiptDiscount'
 import { createAttendanceReadContext, fetchAttendanceRecords, fetchEmployees, fetchShiftRegistrations, findAttendanceRecordForRegistration } from '../lib/attendance'
 import { burstGuard, canvasToBlob, createId, decodeImageForCanvas, shareOrDownloadBlob } from '../lib/browser'
 import {
@@ -31,6 +32,8 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
   const [branchStaff, setBranchStaff] = useState<EmployeeProfile[]>([])
   const [cart, setCart] = useState<Record<string, number>>({})
+  const [discountType, setDiscountType] = useState<ReceiptDiscountType | null>(null)
+  const [discountInput, setDiscountInput] = useState('')
   const [mobileView, setMobileView] = useState<MobilePosView>('menu')
   const [productSearch, setProductSearch] = useState('')
   const [productFilter, setProductFilter] = useState<ProductFilter>('all')
@@ -300,6 +303,15 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
     quantity: sum.quantity + line.quantity,
     amount: sum.amount + line.total,
   }), { quantity: 0, amount: 0 })
+  const discountPreview = useMemo(() => {
+    try {
+      const text = discountInput.trim().replace(',', '.')
+      if (text && !/^\d+(\.\d{1,2})?$/.test(text)) throw new Error('Vui lòng nhập mức giảm hợp lệ.')
+      return { ...calculateReceiptDiscount(bill.amount, discountType, discountType && text ? Number(text) : 0), error: '' }
+    } catch (error) {
+      return { ...calculateReceiptDiscount(bill.amount, null, 0), error: error instanceof Error ? error.message : 'Mức giảm không hợp lệ.' }
+    }
+  }, [bill.amount, discountType, discountInput])
   const currentCartHasItems = cartLines.length > 0
   const filteredVisibleReceipts = useMemo(() => {
     const search = normalizeName(receiptSearch)
@@ -330,6 +342,7 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
 
   function setLineQuantity(productId: string, quantity: number) {
     pendingReceiptIdRef.current = ''
+    if (quantity <= 0 && cartLines.length === 1) { setDiscountInput(''); setDiscountType(null) }
     setCart((current) => {
       const next = { ...current }
       if (quantity <= 0) delete next[productId]
@@ -338,8 +351,22 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
     })
   }
 
+  function changeDiscountType(type: ReceiptDiscountType | null) {
+    if (type === discountType) return
+    setDiscountType(type)
+    changeDiscountInput('')
+  }
+
+  // Số tiền chỉ giữ chữ số: "10.000" phải là mười nghìn, không phải 10 đồng.
+  function changeDiscountInput(value: string, type = discountType) {
+    setDiscountInput(type === 'amount' ? value.replace(/\D/g, '') : value)
+    pendingReceiptIdRef.current = ''
+  }
+
   function clearCart() {
     setCart({})
+    setDiscountInput('')
+    setDiscountType(null)
     pendingReceiptIdRef.current = ''
   }
 
@@ -365,12 +392,17 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
   }
 
   async function checkout() {
+    if (checkoutBusy) return
     if (!selectedSeller || !cartLines.length) {
       showFeedback('Hóa đơn chưa có món.', 'err')
       return
     }
     if (selectedDate !== today) {
       showFeedback('Chỉ tạo hóa đơn cho ngày hôm nay. Ngày cũ dùng để xem lại dữ liệu đã lưu.', 'err')
+      return
+    }
+    if (discountPreview.error) {
+      showFeedback(discountPreview.error, 'err')
       return
     }
     setCheckoutBusy(true)
@@ -388,7 +420,11 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
         sellerId: selectedSeller.employeeId,
         sellerName: selectedSeller.employeeName,
         totalQuantity: bill.quantity,
-        totalAmount: bill.amount,
+        totalAmount: discountPreview.totalAmount,
+        subtotalAmount: discountPreview.subtotalAmount,
+        discountType: discountPreview.discountType,
+        discountValue: discountPreview.discountValue,
+        discountAmount: discountPreview.discountAmount,
         lines: cartLines,
         createdAt: new Date().toISOString(),
         createdBy: user.id,
@@ -398,7 +434,7 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
       pendingReceiptIdRef.current = ''
       setReceipts((items) => dedupeReceipts([savedReceipt, ...items]).slice(0, 200))
       setLastReceipt(savedReceipt)
-      setCart({})
+      clearCart()
       setMobileView('history')
       showFeedback(`Đã ghi nhận bán hàng ${savedReceipt.code} - ${formatMoney(savedReceipt.totalAmount)}.`, 'ok')
       await refresh()
@@ -452,7 +488,7 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
         </div>
         <div className="pos-topbar-actions">
           <label className="pos-date-filter">Ngày
-            <input type="date" value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); setCart({}) }} />
+            <input type="date" disabled={checkoutBusy} value={selectedDate} onChange={(event) => { setSelectedDate(event.target.value); clearCart() }} />
           </label>
           <span className={shiftPillOpen ? 'sales-shift-pill open' : 'sales-shift-pill no-shift'}><i />{shiftPillLabel}</span>
           {canManageSales && onNavigate && (
@@ -493,11 +529,12 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
                 return (
                   <button
                     key={seller.key}
+                    disabled={checkoutBusy}
                     className={seller.key === selectedSeller.key ? 'active' : ''}
                     onClick={() => {
                       if (currentCartHasItems && !window.confirm('Đổi nhân viên sẽ xóa hóa đơn đang nhập. Tiếp tục?')) return
                       setSelectedSellerKey(seller.key)
-                      setCart({})
+                      clearCart()
                     }}
                   >
                     <strong>{seller.employeeName}</strong>
@@ -606,14 +643,14 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
         <aside className="pos-bill-panel">
           <div className="bill-head">
             <div>
-              <span>HÓA ĐƠN MỚI</span>
+              <span>Hóa đơn mới</span>
               <strong>{selectedSeller.employeeName}</strong>
             </div>
             <button disabled={!cartLines.length || checkoutBusy} onClick={clearCart}>Xóa</button>
           </div>
 
           <div className="pos-mobile-bill-context">
-            <div><span>NGÀY</span><strong>{formatDate(selectedDate)}</strong></div>
+            <div><span>Ngày bán</span><strong>{formatDate(selectedDate)}</strong></div>
             <span className={shiftPillOpen ? 'sales-shift-pill open' : 'sales-shift-pill no-shift'}><i />{shiftPillLabel}</span>
           </div>
 
@@ -627,10 +664,9 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
           <div className="pos-customer-card">
             <span>Khách hàng</span>
             <strong>Khách lẻ</strong>
-            <b aria-hidden="true">›</b>
           </div>
 
-          <div className="bill-mobile-list-head"><strong>SẢN PHẨM</strong><span>{bill.quantity} sản phẩm</span></div>
+          <div className="bill-mobile-list-head"><strong>Sản phẩm</strong><span>{bill.quantity} sản phẩm</span></div>
 
           <div className="bill-lines">
             {cartLines.map((line, index) => (
@@ -641,29 +677,66 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
                   <small>{formatMoney(line.unitPrice)} / sản phẩm</small>
                 </div>
                 <div className="bill-qty">
-                  <button disabled={checkoutBusy} onClick={() => setLineQuantity(line.productId, line.quantity - 1)}>-</button>
+                  <button aria-label={`Giảm số lượng ${line.productName}`} disabled={checkoutBusy} onClick={() => setLineQuantity(line.productId, line.quantity - 1)}>−</button>
                   <b>{line.quantity}</b>
-                  <button disabled={checkoutBusy} onClick={() => setLineQuantity(line.productId, line.quantity + 1)}>+</button>
+                  <button aria-label={`Tăng số lượng ${line.productName}`} disabled={checkoutBusy} onClick={() => setLineQuantity(line.productId, line.quantity + 1)}>+</button>
                 </div>
                 <span>{formatMoney(line.total)}</span>
                 <button type="button" className="bill-line-remove" aria-label={`Xóa ${shortProductName(line.productName)}`} disabled={checkoutBusy} onClick={() => setLineQuantity(line.productId, 0)}>×</button>
               </article>
             ))}
             {!cartLines.length && (
-              <p className="bill-empty">Chạm món bên trái để thêm vào hóa đơn cho khách.</p>
+              <p className="bill-empty">Chọn món từ menu để thêm vào hóa đơn.</p>
             )}
           </div>
 
-          <div className="bill-total">
-            <span>Tổng cộng</span>
-            <strong>{formatMoney(bill.amount)}</strong>
-            <small>{bill.quantity} sản phẩm - tạo mã đối soát</small>
+          <section className="bill-discount" aria-labelledby="bill-discount-title">
+            <h3 id="bill-discount-title">Khuyến mãi</h3>
+            <div className="bill-discount-tabs" role="group" aria-label="Kiểu khuyến mãi">
+              {([[null, 'Không'], ['percent', 'Theo %'], ['amount', 'Số tiền']] as Array<[ReceiptDiscountType | null, string]>).map(([type, label]) => (
+                <button key={label} type="button" aria-pressed={discountType === type} disabled={checkoutBusy || !cartLines.length}
+                  onClick={() => changeDiscountType(type)}>{label}</button>
+              ))}
+            </div>
+            {discountType && <>
+              <div className="bill-discount-input">
+                <input id="bill-discount-value" type="text" inputMode={discountType === 'percent' ? 'decimal' : 'numeric'}
+                  autoComplete="off" placeholder={discountType === 'percent' ? 'Nhập % giảm' : 'Nhập số tiền giảm'}
+                  aria-label={discountType === 'percent' ? 'Phần trăm giảm' : 'Số tiền giảm'}
+                  value={discountType === 'amount' && discountInput ? Number(discountInput).toLocaleString('vi-VN') : discountInput}
+                  disabled={checkoutBusy || !cartLines.length}
+                  aria-invalid={Boolean(discountPreview.error)} aria-describedby="bill-discount-help"
+                  onChange={(event) => changeDiscountInput(event.target.value)} />
+                <span aria-hidden="true">{discountType === 'percent' ? '%' : 'đ'}</span>
+              </div>
+              <div className="bill-discount-presets" role="group" aria-label="Mức giảm nhanh">
+                {(discountType === 'percent' ? [5, 10, 15, 20] : [5000, 10000, 20000, 50000]).map((value) => (
+                  <button key={value} type="button" aria-pressed={Number(discountInput) === value}
+                    disabled={checkoutBusy || (discountType === 'amount' && value > bill.amount)}
+                    onClick={() => changeDiscountInput(String(value))}>
+                    {discountType === 'percent' ? `${value}%` : `${value / 1000}k`}
+                  </button>
+                ))}
+              </div>
+              <p id="bill-discount-help" className={discountPreview.error ? 'bill-discount-error' : ''} role={discountPreview.error ? 'alert' : undefined}>
+                {discountPreview.error || (discountType === 'percent' ? 'Tính trên tổng tiền món, tối đa 100%.' : `Tối đa ${formatMoney(bill.amount)}.`)}
+              </p>
+            </>}
+          </section>
+
+          <div className="bill-total" aria-live="polite" aria-atomic="true">
+            {discountPreview.discountAmount > 0 && <>
+              <div className="bill-summary-row"><span>Tạm tính</span><b>{formatMoney(bill.amount)}</b></div>
+              <div className="bill-summary-row discount"><span>Khuyến mãi{discountPreview.discountType === 'percent' ? ` (${discountPreview.discountValue}%)` : ''}</span><b>−{formatMoney(discountPreview.discountAmount)}</b></div>
+            </>}
+            <div className="bill-summary-final"><span>Tổng cộng</span><strong>{formatMoney(discountPreview.totalAmount)}</strong></div>
+            <small>{bill.quantity} sản phẩm</small>
           </div>
 
           {/* Nhân viên KHÔNG thu tiền: đã bỏ hẳn ô nhập tiền + chọn phương thức
               thanh toán. Chỉ xác nhận món + số lượng, hệ thống tự tính doanh thu
               theo giá cấu hình trong database. */}
-          <button className="checkout-button" disabled={!cartLines.length || checkoutBusy} onClick={() => void checkout()}>
+          <button className="checkout-button" disabled={!cartLines.length || checkoutBusy || Boolean(discountPreview.error)} onClick={() => void checkout()}>
             {checkoutBusy ? 'Đang lưu...' : 'Xác nhận bán hàng'}
           </button>
 
@@ -702,7 +775,7 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
       {mobileView === 'menu' && (
         <div className="pos-mobile-cart-bar">
           <span aria-hidden="true">🛒</span>
-          <div><strong>{bill.quantity} sản phẩm</strong><small>{formatMoney(bill.amount)}</small></div>
+          <div><strong>{bill.quantity} sản phẩm</strong><small>{formatMoney(discountPreview.totalAmount)}</small></div>
           <button type="button" onClick={() => setMobileView('bill')}>Xem hóa đơn ({bill.quantity})</button>
         </div>
       )}
@@ -730,6 +803,10 @@ export function SalesPage({ user, onNavigate }: { user: AppUser; onNavigate?: (p
                   </div>
                 ))}
               </section>
+              {Boolean(lastReceipt.discountAmount) && <div className="receipt-discount-summary">
+                <div><span>Tạm tính</span><b>{formatMoney(lastReceipt.subtotalAmount ?? lastReceipt.totalAmount + (lastReceipt.discountAmount || 0))}</b></div>
+                <div><span>Khuyến mãi{lastReceipt.discountType === 'percent' ? ` (${lastReceipt.discountValue}%)` : ''}</span><b>−{formatMoney(lastReceipt.discountAmount || 0)}</b></div>
+              </div>}
               <footer>
                 <span>Tổng cộng</span>
                 <strong>{formatMoney(lastReceipt.totalAmount)}</strong>

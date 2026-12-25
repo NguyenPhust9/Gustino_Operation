@@ -24,6 +24,7 @@ import { buildShiftLeaderRevenueRows } from '../lib/shiftCompetition'
 import { buildDailyRevenueRows } from '../lib/revenue'
 import { employeePeriodRevenueTarget, summarizeEmployeeBagSales } from '../lib/commission'
 import { fetchSalesReceiptsRange, type SalesReceipt } from '../lib/salesReceipts'
+import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { useLang } from '../lib/i18n'
 import { supabase, uniqueChannelName } from '../lib/supabase'
 import type { AppUser, BagAllocation, BagShiftSession, EmployeeProfile, ReportSnapshot, StockMovement } from '../types'
@@ -669,7 +670,7 @@ function buildEmployeeRevenueRows(
       commission: 0,
       receiptCount: 0,
     }
-    const directLines = receipt.lines.filter((line) => !line.allocationId)
+    const directLines = receiptRevenueLines(receipt).filter((line) => !line.allocationId)
     if (directLines.length || (current.soldQuantity <= 0 && current.revenue <= 0)) {
       current.soldQuantity += directLines.length
         ? directLines.reduce((sum, line) => sum + line.quantity, 0)

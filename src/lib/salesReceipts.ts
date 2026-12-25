@@ -3,6 +3,7 @@ import { posStockDeductionByProduct, POS_STOCK_NOTE_PREFIX, productById } from '
 import { createId } from './browser'
 import { shouldUseLanApi, supabase } from './supabase'
 import type { AppUser, StockMovement } from '../types'
+import type { ReceiptDiscountType } from './receiptDiscount'
 
 /** Nghiệp vụ POS KHÔNG còn thu tiền. Kiểu này chỉ giữ lại để ĐỌC hóa đơn cũ. */
 export type PaymentMethod = 'cash' | 'qr' | 'card'
@@ -30,6 +31,10 @@ export interface SalesReceipt {
   changeAmount?: number
   totalQuantity: number
   totalAmount: number
+  subtotalAmount?: number
+  discountType?: ReceiptDiscountType | null
+  discountValue?: number
+  discountAmount?: number
   lines: SalesReceiptLine[]
   createdAt: string
   createdBy: string
@@ -151,21 +156,24 @@ export function buildPosStockMovements(user: AppUser, receipt: SalesReceipt): St
 
 export async function saveSalesReceipt(user: AppUser, receipt: SalesReceipt): Promise<SalesReceipt> {
   if (shouldUseLanApi(user)) {
-    await salesApi(user, '', {
+    return salesApi<SalesReceipt>(user, '', {
       method: 'POST',
       body: JSON.stringify({ ...receipt, stockMovements: buildPosStockMovements(user, receipt) }),
     })
-    return receipt
   }
   // Không gửi payment_method/customer_paid — nghiệp vụ không thu tiền. Giá gửi
   // kèm chỉ mang tính hiển thị; RPC tự tra products.price và ghi đè.
-  const { data, error } = await supabase!.rpc('create_cashier_pos_receipt', {
+  // A separate RPC prevents an older server silently saving a discounted bill at full price.
+  const discounted = (receipt.discountValue || 0) > 0
+  const { data, error } = await supabase!.rpc(discounted ? 'create_discounted_pos_receipt' : 'create_cashier_pos_receipt', {
     p_receipt: {
       id: receipt.id,
       branch_id: receipt.branchId,
       business_date: receipt.businessDate,
       seller_id: receipt.sellerId || null,
       seller_name: receipt.sellerName,
+      discount_type: receipt.discountType || null,
+      discount_value: receipt.discountValue || 0,
     },
     p_lines: receipt.lines.map((line) => ({
       allocation_id: line.allocationId || null,
@@ -176,7 +184,12 @@ export async function saveSalesReceipt(user: AppUser, receipt: SalesReceipt): Pr
       line_total: line.total,
     })),
   })
-  if (error) throw new Error(error.message)
+  if (error) {
+    if (discounted && (error.code === 'PGRST202' || error.code === '42883')) {
+      throw new Error('Chức năng giảm hóa đơn chưa được cập nhật trên máy chủ. Vui lòng báo quản lý.')
+    }
+    throw new Error(error.message)
+  }
   return {
     ...receipt,
     id: data.id,
@@ -184,6 +197,11 @@ export async function saveSalesReceipt(user: AppUser, receipt: SalesReceipt): Pr
     // Server là nguồn giá duy nhất: tin số server trả về, không tin số client tính.
     totalAmount: data.total_amount !== undefined ? Number(data.total_amount) : receipt.totalAmount,
     totalQuantity: data.total_quantity !== undefined ? Number(data.total_quantity) : receipt.totalQuantity,
+    subtotalAmount: Number(data.subtotal_amount ?? data.total_amount ?? receipt.subtotalAmount ?? receipt.totalAmount),
+    discountType: data.discount_type ?? null,
+    discountValue: Number(data.discount_value ?? 0),
+    discountAmount: Number(data.discount_amount ?? 0),
+    lines: data.sales_receipt_items ? mapReceipt({ ...data, seller_name: receipt.sellerName }).lines : receipt.lines,
     createdAt: data.created_at,
   }
 }
@@ -220,6 +238,10 @@ function mapReceipt(row: any): SalesReceipt {
     changeAmount: Number(row.change_amount || 0),
     totalQuantity: Number(row.total_quantity),
     totalAmount: Number(row.total_amount),
+    subtotalAmount: Number(row.subtotal_amount ?? row.total_amount),
+    discountType: row.discount_type || null,
+    discountValue: Number(row.discount_value || 0),
+    discountAmount: Number(row.discount_amount || 0),
     lines,
     createdAt: row.created_at,
     createdBy: row.created_by,

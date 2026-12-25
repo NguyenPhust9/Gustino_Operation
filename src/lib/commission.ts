@@ -3,6 +3,7 @@ import { configuredProductPrice } from './constants'
 import { shouldUseLanApi, supabase } from './supabase'
 import type { AppUser, BagAllocation, CommissionRule, EmploymentType, Role } from '../types'
 import type { SalesReceipt } from './salesReceipts'
+import { receiptRevenueLines } from './receiptDiscount'
 import { calculateBillCommissions, summarizeBillCommissions, usesBillCommission } from './billCommission'
 
 export const DEFAULT_REVENUE_TARGET = 2000000
@@ -196,7 +197,7 @@ export function calculatePersonalKpiReward(
     if (receipt.sellerId ? receipt.sellerId !== user.id : !matchesName(receipt.sellerName)) return
     // Dòng đã gắn allocation đã được tính ở trên; chỉ cộng POS trực tiếp để
     // không nhân đôi doanh thu, giống hệt bảng Thi đua của quản lý.
-    const directRevenue = receipt.lines
+    const directRevenue = receiptRevenueLines(receipt)
       .filter((line) => !line.allocationId)
       .reduce((sum, line) => sum + line.total, 0)
     addRevenue(receipt.businessDate, directRevenue)
