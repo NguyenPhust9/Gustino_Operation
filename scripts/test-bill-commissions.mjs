@@ -2,19 +2,34 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import * as bill from '../src/lib/billCommission.ts'
+import * as receiptDiscount from '../src/lib/receiptDiscount.ts'
 
 function load(file, exports, dependencies = {}) {
   const src = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8') + `\nexport { ${exports.join(', ')} }`
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
   const module = { exports: {} }
-  new Function('require', 'module', 'exports', js)((name) => dependencies[name] || {}, module, module.exports)
+  new Function('require', 'module', 'exports', js)((name) => dependencies[name] || (name.endsWith('/receiptDiscount') ? receiptDiscount : {}), module, module.exports)
   return module.exports
 }
 bill.setBillPolicies(bill.DECEMBER_BILL_POLICIES)
 const commission = load('src/lib/commission.ts', [], { './billCommission': bill, './constants': { configuredProductPrice: (_, fallback) => fallback } })
+const line = (productId, quantity = 1, unitPrice = 0, productName = '') => ({ productId, productName, quantity, unitPrice, total: quantity * unitPrice })
+for (const [lines, expected, message] of [
+  [[line('chestnut-110', 1, 33000)], 2000, '33K bag'],
+  [[line('grilled-330', 1, 89000)], 5000, 'Bag id wins over an older price'],
+  [[line('snow-500', 1, 169000)], 0, '500g pays nothing'],
+  [[line('snow-1kg', 2, 330000)], 20000, 'Quantity multiplies'],
+  [[line('chestnut-110', 3, 33000)], 6000, 'Three small bags are not a 95K tier'],
+  [[line('chestnut-110', 1, 33000), line('cake-box', 2, 36000, 'Bánh hạt dẻ hộp 4 cái')], 2000, 'Cakes do not top up a tier'],
+  [[line('chestnut-500', 1, 165000), line('chestnut-110', 1, 33000)], 2000, 'Mixed 500g'],
+  [[line('custom-menu-tp-hd-300', 1, 95000, 'Hạt dẻ rang 300g')], 5000, 'New 300g id'],
+  [[line('custom-menu-tp-hd-300', 1, 95000, 'Hạt dẻ rang 300g'.normalize('NFD'))], 5000, 'Decomposed Vietnamese'],
+  [[line('custom-cake', 1, 95000, 'Bánh hạt dẻ rang')], 0, 'Cake at bag price'],
+  [undefined, 0, 'No lines'],
+]) assert.equal(bill.billBagCommission(lines), expected, message)
 const receipts = [32999, 33000, 94999, 95000, 329999, 330000].map((totalAmount, i) => ({ id: `b${i}`, branchId: 'lotte-2310', businessDate: '2026-12-09', sellerId: 'seller', sellerName: 'A', totalAmount, totalQuantity: 4,
   createdAt: `2026-12-09T0${i}:00:00Z`,
-  lines: [{ total: totalAmount, quantity: 4, allocationId: 'linked', productId: 'chestnut-110' }] }))
+  lines: [{ total: totalAmount, quantity: 1, allocationId: 'linked', productId: ['cake-box', 'chestnut-110', 'snow-110', 'grilled-330', 'chestnut-330', 'chestnut-1kg'][i] }] }))
 const baseTotal = receipts.reduce((sum, r) => sum + r.totalAmount, 0)
 const other = { ...receipts[0], id: 'other', sellerId: 'other', sellerName: 'B', totalAmount: 2000000 - baseTotal }
 let calculated = bill.calculateBillCommissions([...receipts, { ...other, totalAmount: other.totalAmount - 1 }])

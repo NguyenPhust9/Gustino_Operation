@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
 import * as bill from '../src/lib/billCommission.ts'
+import * as receiptDiscount from '../src/lib/receiptDiscount.ts'
 
 function load(file, mocks = {}) {
   const source = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
@@ -10,7 +11,7 @@ function load(file, mocks = {}) {
   new Function('require', 'module', 'exports', js)((name) => mocks[name] || {}, module, module.exports)
   return module.exports
 }
-const commission = load('src/lib/commission.ts', { './billCommission': bill, './supabase': { supabase: null }, './constants': { configuredProductPrice: (_, price) => price } })
+const commission = load('src/lib/commission.ts', { './billCommission': bill, './receiptDiscount': receiptDiscount, './supabase': { supabase: null }, './constants': { configuredProductPrice: (_, price) => price } })
 const admin = { id: 'a', role: 'admin' }
 const targets = commission.branchPositionKpis('gold-coast').map((row) => ({ ...row, weekdayTarget: 900000, weekendTarget: 1200000, monthlyTarget: 25000000 }))
 const raw = (rows) => rows.map((row) => ({ branch_id: row.branchId, position_key: row.position, weekday_target: row.weekdayTarget, weekend_target: row.weekendTarget, monthly_target: row.monthlyTarget }))

@@ -45,7 +45,7 @@ try {
   for (let i=0;i<amounts.length;i++) {
     const payload = { id: `bill-${i}`, code: `TEST-${i}`, branchId: policy.branchId, businessDate: '2026-12-09', sellerId: i === 6 ? manager.id : staff.id,
       sellerName: i === 6 ? 'Other' : 'Staff', totalAmount: amounts[i], totalQuantity: 4,
-      lines: [{ productId: 'chestnut-110', quantity: 4, unitPrice: amounts[i]/4, total: amounts[i] }] }
+      lines: [{ productId: ['cake-box','chestnut-110','snow-110','grilled-330','chestnut-330','chestnut-1kg','chestnut-1kg'][i], quantity: 1, unitPrice: amounts[i], total: amounts[i] }] }
     const r = await fetch(`${base}/sales-receipts`, { method: 'POST', headers: headers(admin), body: JSON.stringify(payload) })
     assert.equal(r.status,200)
   }

@@ -45,13 +45,13 @@ export function BillCommissionSettingsPanel({ user, branches }: { user: AppUser;
         <small>{Number.isSafeInteger(Number(target)) && Number(target) > 0 ? `${Number(target).toLocaleString('vi-VN')} đ / ngày` : 'Chưa thiết lập cho tháng này'}</small>
       </label>
     </div>
-    <table><thead><tr><th>Tổng tiền mỗi bill</th><th>Hoa hồng</th></tr></thead><tbody>
-      <tr><td>Dưới 33.000đ</td><td>0đ</td></tr>
-      <tr><td>33.000đ đến dưới 95.000đ</td><td>2.000đ</td></tr>
-      <tr><td>95.000đ đến dưới 330.000đ</td><td>5.000đ</td></tr>
-      <tr><td>Từ 330.000đ</td><td>10.000đ</td></tr>
+    <table><thead><tr><th>Túi hạt dẻ rang / nướng / tuyết</th><th>Hoa hồng mỗi túi</th></tr></thead><tbody>
+      <tr><td>Túi 33K</td><td>2.000đ</td></tr>
+      <tr><td>Túi 95K (300g)</td><td>5.000đ</td></tr>
+      <tr><td>Túi 500g</td><td>0đ</td></tr>
+      <tr><td>Túi 330K (1kg)</td><td>10.000đ</td></tr>
     </tbody></table>
-    <p className="kpi-settings-note">Chi nhánh đạt mốc doanh thu ngày thì tất cả bill trong ngày được tính hoa hồng cho người bán, kể cả bill bán trước lúc đạt mốc. Chưa đạt thì hoa hồng bằng 0. Mỗi bill tính một lần theo tổng tiền, không nhân số sản phẩm.</p>
+    <p className="kpi-settings-note">Chi nhánh đạt mốc doanh thu ngày thì tất cả bill trong ngày được tính hoa hồng cho người bán, kể cả bill bán trước lúc đạt mốc. Chưa đạt thì hoa hồng bằng 0. Hoa hồng tính theo số túi hạt dẻ đã bán, voucher không làm giảm hoa hồng; bánh, khoai và món khác không được tính.</p>
     <p className="kpi-settings-note">Chính sách này thay thưởng KPI ngày/tuần. Mỗi tháng cần đặt riêng. Thay đổi mốc sẽ tính lại hoa hồng chưa chốt của cả tháng được chọn.</p>
     {!state.available && <p role="alert">{BILL_SETUP_MESSAGE}</p>}
     {error && <p role="alert">{error}</p>}{success && <p role="status">{success}</p>}

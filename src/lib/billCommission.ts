@@ -1,8 +1,9 @@
-/** Bill commission uses POS totals, once per receipt, after the entire branch day qualifies. */
+/** Pays per chestnut bag sold, after the entire branch day qualifies on discounted POS totals. */
 export interface BillPolicy { branchId: string; month: string; dailyTarget: number }
+export interface CommissionLine { productId: string; productName?: string; quantity: number; unitPrice?: number }
 export interface CommissionBill {
   id: string; branchId: string; businessDate: string; sellerId?: string; sellerName?: string
-  totalAmount: number; totalQuantity?: number
+  totalAmount: number; totalQuantity?: number; lines?: CommissionLine[]
 }
 export const BILL_COMMISSION_START = '2026-12-01'
 export const DECEMBER_BILL_POLICIES: BillPolicy[] = [
@@ -26,9 +27,22 @@ export function usesBillCommission(branchId: string, date: string, settings = po
 export function branchBillTarget(branchId: string, date: string, settings = policies) {
   return settings.find((row) => row.branchId === branchId && row.month === date.slice(0, 7))?.dailyTarget || 0
 }
-export function billCommissionTier(total: number) {
-  if (!Number.isFinite(total)) return 0
-  return total >= 330000 ? 10000 : total >= 95000 ? 5000 : total >= 33000 ? 2000 : 0
+// Keep in sync with public.chestnut_bag_commission (migration 20261226000100).
+const BAG_COMMISSION_BY_SIZE: Record<string, number> = { '110': 2000, '330': 5000, '500': 0, '1kg': 10000 }
+const BAG_COMMISSION_BY_PRICE: Record<number, number> = { 33000: 2000, 95000: 5000, 330000: 10000 }
+/** Uses the bag sold and its list price, so invoice discounts never change the reward. */
+export function chestnutBagCommission(line: CommissionLine) {
+  const size = /^(?:chestnut|snow|grilled)-(110|330|500|1kg)$/.exec(line.productId)?.[1]
+  if (size) return BAG_COMMISSION_BY_SIZE[size]
+  // Bags added on the POS under a new id (e.g. 300g). Cakes named "Bánh hạt dẻ" do not match.
+  return /^\s*hạt dẻ (rang|nướng|tuyết)/i.test((line.productName || '').normalize('NFC'))
+    ? BAG_COMMISSION_BY_PRICE[Number(line.unitPrice)] || 0 : 0
+}
+export function billBagCommission(lines: CommissionLine[] = []) {
+  return lines.reduce((sum, line) => {
+    const quantity = Math.floor(Number(line.quantity))
+    return quantity > 0 && Number.isFinite(quantity) ? sum + quantity * chestnutBagCommission(line) : sum
+  }, 0)
 }
 export function calculateBillCommissions(receipts: CommissionBill[], settings = policies) {
   const bills = [...new Map(receipts.map((row) => [row.id, row])).values()]
@@ -43,7 +57,7 @@ export function calculateBillCommissions(receipts: CommissionBill[], settings = 
     const target = branchBillTarget(bill.branchId, bill.businessDate, settings)
     const qualified = target > 0 && branchRevenue >= target
     return { ...bill, target, branchRevenue, qualified,
-      commission: qualified && bill.sellerId ? billCommissionTier(bill.totalAmount) : 0 }
+      commission: qualified && bill.sellerId ? billBagCommission(bill.lines) : 0 }
   })
 }
 export type BillCommission = ReturnType<typeof calculateBillCommissions>[number]

@@ -29,12 +29,13 @@ insert into public.profiles values
 ('00000000-0000-0000-0000-000000000003','admin',false),
 ('00000000-0000-0000-0000-000000000004','staff',true);
 create table public.sales_receipts(id uuid primary key, branch_id text, business_date date, seller_id uuid, total_amount numeric);
+create table public.sales_receipt_items(receipt_id uuid references public.sales_receipts(id) on delete cascade, product_id text, product_name text, quantity numeric, unit_price numeric);
 alter table public.sales_receipts enable row level security;
 grant select on public.sales_receipts to authenticated;
 create policy own_receipts on public.sales_receipts for select to authenticated using (seller_id = auth.uid());
 '@ | Set-Content $fixturePath -Encoding utf8
   $connection = @('-X','-h','127.0.0.1','-p',"$port",'-U','qa_kpi','-d','postgres','-v','ON_ERROR_STOP=1')
-  foreach ($file in @($fixturePath, 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'scripts/test-bill-commission-security.sql')) {
+  foreach ($file in @($fixturePath, 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261226000100_chestnut_bag_commissions.sql', 'supabase/migrations/20261226000100_chestnut_bag_commissions.sql', 'scripts/test-bill-commission-security.sql')) {
     & "$pgBin/psql.exe" @connection -f $file
     if ($LASTEXITCODE -ne 0) { throw "KPI PostgreSQL check failed: $file" }
   }

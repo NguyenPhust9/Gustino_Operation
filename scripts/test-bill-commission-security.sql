@@ -10,6 +10,17 @@ insert into public.sales_receipts(id, branch_id, business_date, seller_id, total
 ('10000000-0000-0000-0000-000000000005','lotte-2310','2026-12-09','00000000-0000-0000-0000-000000000002',329999),
 ('10000000-0000-0000-0000-000000000006','lotte-2310','2026-12-09','00000000-0000-0000-0000-000000000002',330000),
 ('10000000-0000-0000-0000-000000000007','lotte-2310','2026-12-09','00000000-0000-0000-0000-000000000004',1084003);
+insert into public.sales_receipt_items(receipt_id, product_id, product_name, quantity, unit_price) values
+('10000000-0000-0000-0000-000000000001','cake-box','Bánh hạt dẻ hộp 4 cái',3,36000),
+('10000000-0000-0000-0000-000000000002','chestnut-110','Hạt dẻ rang 110g',1,33000),
+('10000000-0000-0000-0000-000000000003','snow-110','Hạt dẻ tuyết 110g',1,33000),
+('10000000-0000-0000-0000-000000000003','snow-500','Hạt dẻ tuyết 500g',1,165000),
+('10000000-0000-0000-0000-000000000004','custom-menu-tp-hd-300','Hạt dẻ rang 300g',1,95000),
+('10000000-0000-0000-0000-000000000005','grilled-330','Hạt dẻ nướng 300g',1,95000),
+('10000000-0000-0000-0000-000000000006','chestnut-1kg','Hạt dẻ rang 1kg',1,330000),
+('10000000-0000-0000-0000-000000000007','chestnut-1kg','Hạt dẻ rang 1kg',3,330000);
+select public.assert_true(public.chestnut_bag_commission('x','Bánh hạt dẻ rang',95000) = 0, 'Cake at bag price');
+select public.assert_true(public.chestnut_bag_commission('x', normalize('Hạt dẻ nướng 300g', NFD),95000) = 5000, 'Decomposed Vietnamese');
 set role authenticated;
 set request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
 select public.assert_true((select count(*) = 6 and sum(commission) = 24000 and bool_and(qualified) from public.my_bill_commissions('2026-12-01','2026-12-31')), 'Own bills only, includes all sellers revenue');
