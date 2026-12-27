@@ -19010,3 +19010,17 @@ body { background: #f7f8f5; font-size: 14px; }
 .analyst-state{display:grid;justify-items:center;gap:8px;padding:60px 20px;border-radius:18px;background:white;color:#65738a;text-align:center}.analyst-state strong{color:#172036;font-size:20px}.analyst-state.error{border:1px solid #fecdd3;background:#fff1f2;color:#be123c}.analyst-state.error strong{color:#be123c}
 @media(max-width:1100px){.analyst-topbar{align-items:flex-start;flex-direction:column}.analyst-filters{justify-content:flex-start}.analyst-kpis{grid-template-columns:repeat(2,1fr)}.analyst-progress-card{grid-template-columns:1fr}.analyst-progress-card>p,.analyst-goal-scale,.analyst-time-progress{grid-column:1}.analyst-grid-main,.analyst-grid-equal{grid-template-columns:1fr}}
 @media(max-width:680px){.analyst-page{padding:0 12px 26px}.analyst-topbar{margin:0 -12px 18px;padding:12px}.analyst-filters{display:grid;width:100%;grid-template-columns:1fr 1fr}.analyst-filters label:last-of-type,.analyst-filters button{grid-column:1/-1}.analyst-filters input,.analyst-filters select{width:100%;min-width:0}.analyst-heading{align-items:flex-start;flex-direction:column}.analyst-kpis{grid-template-columns:1fr}.analyst-progress-card{padding:20px 16px}.analyst-progress-summary{flex-wrap:wrap}.analyst-progress-summary>span strong{font-size:36px}.analyst-goal-scale{overflow:hidden}.analyst-goal-marker>b{font-size:9px}.analyst-time-progress{grid-template-columns:1fr auto}.analyst-time-progress>i{grid-column:1/-1;grid-row:2}.analyst-card{padding:18px}.analyst-channel-layout{grid-template-columns:1fr}.analyst-chart{height:270px}.analyst-mini-kpis{grid-template-columns:1fr 1fr}.analyst-table{min-width:580px}}
+
+.change-password-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 24px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: #fff; color: var(--navy); }
+.change-password-dialog::backdrop { background: rgba(11, 33, 61, .45); }
+.change-password-dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.change-password-dialog p { margin: 0 0 14px; font-size: 14px; line-height: 1.5; }
+.change-password-dialog form { display: grid; gap: 12px; }
+.change-password-dialog form > p { margin: 0; }
+.change-password-dialog label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.change-password-dialog label input { width: 100%; min-height: 44px; font-size: 16px; }
+.change-password-dialog .change-password-visible { display: flex; gap: 8px; align-items: center; min-height: 32px; font-weight: 500; }
+.change-password-dialog .change-password-visible input { flex: 0 0 18px; width: 18px !important; min-width: 0; height: 18px; min-height: 0; margin: 0; padding: 0; }
+.change-password-dialog .change-password-error { color: #a52a1c; font-weight: 600; }
+.change-password-dialog footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
+.change-password-dialog footer button { width: auto; min-height: 44px; }

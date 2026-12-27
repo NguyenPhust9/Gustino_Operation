@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { ChangePasswordDialog } from './ChangePasswordDialog'
 import { useRef } from 'react'
 import { canOpenAdminConsole, canUseAdmin, canUseKitchen, canUseManagement, canUseOperations, canUseSales, displayUserName, isRoamingStaffIdentity, roleLabel } from '../lib/access'
 import { isDeputyShiftLeader } from '../lib/operationalShiftAssignment'
@@ -236,6 +237,7 @@ const EN_NAV_LABELS: Partial<Record<Page, { label: string; shortLabel?: string }
 export function AppShell({ user, page, currentSection, onNavigate, onLogout, children }: Props) {
   const lang = useLang()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [sundayReminderDismissed, setSundayReminderDismissed] = useState(false)
   const [attendanceReminderDismissed, setAttendanceReminderDismissed] = useState(false)
@@ -563,6 +565,11 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
           </button>
         ))}
 
+        <button type="button" className="sidebar-nav-item sidebar-password" onClick={() => { setSidebarOpen(false); setPasswordOpen(true) }}>
+          <span className="sidebar-nav-icon"><IconKey /></span>
+          <span className="sidebar-nav-label">Đổi mật khẩu</span>
+        </button>
+
         {/* Logout */}
         <button className="sidebar-logout" onClick={onLogout}>
           <IconLogout />
@@ -653,6 +660,9 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
               <button className="mh-menu-lang" onClick={toggleLang}>
                 {lang === 'en' ? 'Tiếng Việt' : 'English'}
               </button>
+              <button className="mh-menu-lang" onClick={() => { setMenuOpen(false); setPasswordOpen(true) }}>
+                Đổi mật khẩu
+              </button>
               <button className="mh-menu-logout" onClick={onLogout}>
                 <IconLogout />
                 Đăng xuất
@@ -661,6 +671,7 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
           )}
         </div>
       </header>
+      {passwordOpen && <ChangePasswordDialog user={user} onClose={() => setPasswordOpen(false)} />}
       {sidebarOpen && <button type="button" className="sidebar-drawer-backdrop" aria-label="Đóng menu" onClick={() => setSidebarOpen(false)} />}
 
       {showOperationGuide && (
@@ -866,6 +877,10 @@ function IconSettings() {
       <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 005 15.08a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 008.92 5a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09A1.65 1.65 0 0015 4.6a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019 8.92a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09A1.65 1.65 0 0019.4 15z" />
     </svg>
   )
+}
+
+function IconKey() {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4" /><path d="M11 12l8-8M16 7l3 3" /></svg>
 }
 
 function IconLogout() {

@@ -1384,6 +1384,19 @@ async function handleApi(request, response, url) {
       await persist()
       return json(response, 200, { ok: true })
     }
+    if (url.pathname === '/api/attendance/change-password' && request.method === 'POST') {
+      if (!user.authenticated) return json(response, 401, { error: 'Phiên đăng nhập không hợp lệ.' })
+      const profile = (store.profiles || []).find((item) => item.id === user.id)
+      const { currentPassword, newPassword } = await body(request)
+      if (!profile || profile.active === false || !(await passwordMatches(String(currentPassword || '').trim(), profile.passwordHash))) return json(response, 400, { error: 'Mật khẩu hiện tại không đúng.' })
+      if (String(newPassword || '').length < 6) return json(response, 400, { error: 'Mật khẩu mới cần ít nhất 6 ký tự.' })
+      profile.passwordHash = await hashPassword(String(newPassword))
+      profile.passwordUpdatedAt = new Date().toISOString()
+      const currentToken = String(request.headers.authorization || '').replace(/^Bearer\s+/i, '')
+      for (const [token, session] of sessions) if (session.id === profile.id && token !== currentToken) sessions.delete(token)
+      await persist()
+      return json(response, 200, { ok: true })
+    }
     if (employeeMatch && request.method === 'DELETE') {
       if (!user.authenticated || user.role !== 'admin') return json(response, 403, { error: 'Chỉ Admin hệ thống được xóa tài khoản.' })
       if (employeeMatch[1] === user.id) return json(response, 409, { error: 'Không thể xóa tài khoản đang đăng nhập.' })
