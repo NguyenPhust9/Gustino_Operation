@@ -41,6 +41,7 @@ const ManagerDashboardPage = lazyWithReload(() => import('./pages/ManagerDashboa
 const ControlCenterPage = lazyWithReload(() => import('./pages/ControlCenterPage').then((module) => ({ default: module.ControlCenterPage })))
 const MyTimesheetPage = lazyWithReload(() => import('./pages/MyTimesheetPage').then((module) => ({ default: module.MyTimesheetPage })))
 const PayrollPage = lazyWithReload(() => import('./pages/PayrollPage').then((module) => ({ default: module.PayrollPage })))
+const LeftEmployeePage = lazyWithReload(() => import('./pages/LeftEmployeePage').then((module) => ({ default: module.LeftEmployeePage })))
 const MyPayslipsPage = lazyWithReload(() => import('./pages/MyPayslipsPage').then((module) => ({ default: module.MyPayslipsPage })))
 const MessagesPage = lazyWithReload(() => import('./pages/MessagesPage').then((module) => ({ default: module.MessagesPage })))
 const GustinoAnalystPage = lazyWithReload(() => import('./pages/GustinoAnalystPage').then((module) => ({ default: module.GustinoAnalystPage })))
@@ -58,6 +59,8 @@ function App() {
         }
       : null
   })
+  // Người đã nghỉ việc giữ riêng, không lưu vào máy: `user` vẫn null nên không effect vận hành nào chạy.
+  const [leftUser, setLeftUser] = useState<AppUser | null>(null)
   const [page, setPage] = useState<Page>(() => pageFromHash())
   const [authReady, setAuthReady] = useState(!supabase)
   const [movements, setMovements] = useState<StockMovement[]>([])
@@ -167,6 +170,7 @@ function App() {
     })
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT' || (!session && event !== 'INITIAL_SESSION')) {
+        setLeftUser(null)
         setUser((current) => {
           if (current?.authToken) return current
           saveLocalUser(null)
@@ -357,7 +361,16 @@ function App() {
         .select('role, branch_id, active, can_roam_branches, employment_status, employment_end_date')
         .eq('id', user.id)
         .maybeSingle()
-      if (!active || error) return
+      if (!active) return
+      if (error?.code === 'PT403') {
+        // Vừa được đánh dấu nghỉ việc: thoát để đăng nhập lại vào chế độ chỉ xem phiếu lương.
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => null)
+        saveLocalUser(null)
+        setUser(null)
+        navigate('launcher')
+        return
+      }
+      if (error) return
       const role = normalizeRole((profile?.role || user.role) as AppUser['role'])
       const canRoamBranches = Boolean(profile?.can_roam_branches) || isRoamingStaffIdentity({
         name: user.name,
@@ -517,11 +530,13 @@ function App() {
     saveLocalUser(null)
     clearSessionStart()
     setUser(null)
+    setLeftUser(null)
     navigate('launcher')
   }
 
   if (!authReady) return <CapyLoadingWindow forced label="Đang kiểm tra phiên đăng nhập…" />
-  if (!user) return <LoginPage onLogin={handleLogin} />
+  if (leftUser && !user) return <Suspense fallback={<PageLoadFallback />}><LeftEmployeePage user={leftUser} onLogout={logout} /></Suspense>
+  if (!user) return <LoginPage onLogin={handleLogin} onLeftLogin={setLeftUser} />
   if (!canAccessPage(user, page)) return <PageLoadFallback label="Đang chuyển đến màn hình phù hợp…" />
   if (page === 'launcher') {
     return (

@@ -13,3 +13,12 @@ export function hasLeftCompany(
   return employee.employmentStatus === 'ended'
     && (!employee.employmentEndDate || employee.employmentEndDate <= today)
 }
+
+/** Số ngày còn xem được phiếu lương sau khi nghỉ. Khớp với migration 20261227000300. */
+export const PAYSLIP_ACCESS_DAYS = 45
+
+export function payslipAccessUntil(endDate: string) {
+  const date = new Date(`${endDate}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + PAYSLIP_ACCESS_DAYS)
+  return date.toISOString().slice(0, 10)
+}

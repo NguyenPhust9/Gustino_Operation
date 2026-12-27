@@ -14,6 +14,8 @@ export interface AppUser {
   employmentType?: EmploymentType
   positionTitle?: string
   avatarUrl?: string
+  /** Đã nghỉ việc: chỉ xem phiếu lương tới hết ngày này (YYYY-MM-DD). */
+  payslipOnlyUntil?: string
 }
 
 export interface EmployeeProfile {

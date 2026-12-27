@@ -157,6 +157,11 @@ export async function publishPayrollEntries(user: AppUser, entries: PayrollEntry
 
 export async function fetchOwnPublishedPayslips(user: AppUser): Promise<PayrollEntry[]> {
   if (!canReceivePayslip(user.role) || shouldUseLanApi(user) || !supabase) return []
+  if (user.payslipOnlyUntil) {
+    const { data, error } = await supabase.rpc('my_left_employee_payslips')
+    if (error) throw new Error(error.code === 'PT403' ? 'Đã hết hạn xem phiếu lương. Vui lòng liên hệ quản lý.' : 'Không thể tải phiếu lương. Hãy kiểm tra mạng rồi thử lại.')
+    return ((data || []) as any[]).map(mapEntry)
+  }
   const { data, error } = await supabase.from('payroll_entries')
     .select('*')
     .eq('employee_id', user.id)

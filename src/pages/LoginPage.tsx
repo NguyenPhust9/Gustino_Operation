@@ -4,18 +4,21 @@ import type { AppUser, Role } from '../types'
 import { isRoamingStaffIdentity, normalizeRole } from '../lib/access'
 import { usernameToEmail } from '../lib/authIdentity'
 import { hasLeftCompany } from '../lib/employmentStatus'
+import { localDateKey } from '../lib/dates'
 import { consumeSessionExpiredNotice } from '../lib/sessionExpiry'
 import { AppFooter } from '../components/AppFooter'
 
 interface Props {
   onLogin: (user: AppUser) => void
+  /** Người đã nghỉ việc, còn hạn xem phiếu lương. */
+  onLeftLogin: (user: AppUser) => void
 }
 
 const LEGACY_ACCOUNT_DOMAIN = 'gustino.vn'
 
 const LEFT_COMPANY_MESSAGE = 'Tài khoản đã khóa vì nhân viên đã nghỉ việc. Vui lòng liên hệ quản lý nếu có nhầm lẫn.'
 
-export function LoginPage({ onLogin }: Props) {
+export function LoginPage({ onLogin, onLeftLogin }: Props) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -55,11 +58,21 @@ export function LoginPage({ onLogin }: Props) {
         )
         if (!data.user) throw new Error('Không thể đăng nhập. Vui lòng thử lại.')
         const metadata = data.user.user_metadata
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select('full_name, role, branch_id, can_roam_branches, active, employment_type, position_title, avatar_url, employment_status, employment_end_date')
           .eq('id', data.user.id)
           .maybeSingle()
+        if (profileError?.code === 'PT403') {
+          // Máy chủ chặn mọi dữ liệu của người đã nghỉ, trừ phiếu lương trong thời hạn.
+          const { data: left } = await supabase.rpc('my_left_employee_access')
+          if (!left?.payslip_until || left.payslip_until < localDateKey()) {
+            await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+            throw new Error(LEFT_COMPANY_MESSAGE)
+          }
+          onLeftLogin({ id: left.id, name: left.name, email, role: normalizeRole(left.role as Role), branchId: left.branch_id || '', payslipOnlyUntil: left.payslip_until })
+          return
+        }
         if (!profile || profile.active === false) {
           await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
           throw new Error('Tài khoản này đã bị khóa hoặc chưa được cấp hồ sơ nhân sự.')

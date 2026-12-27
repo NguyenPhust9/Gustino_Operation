@@ -4,6 +4,8 @@ import { ErpListToolbar } from '../../components/admin/ErpListToolbar'
 import { isBranchlessRole, roleLabel } from '../../lib/access'
 import { emailToUsername } from '../../lib/authIdentity'
 import { localDateKey } from '../../lib/dates'
+import { payslipAccessUntil } from '../../lib/employmentStatus'
+import { canReceivePayslip } from '../../lib/payroll'
 import type { EmployeeProfile, EmploymentStatus, EmploymentType, Role } from '../../types'
 
 interface EmployeesPageProps {
@@ -121,7 +123,10 @@ export function EmployeesPage({
 
   const markEnded = (targets: EmployeeProfile[], date: string) => applyStatus(
     targets.map((employee) => ({ employee, status: 'ended', endDate: date })),
-    (names) => `Đã đánh dấu ${names} nghỉ việc từ ${formatDate(date)} và khóa đăng nhập.`,
+    (names) => `Đã đánh dấu ${names} nghỉ việc từ ${formatDate(date)}. ${
+      targets.every((employee) => canReceivePayslip(employee.role)) && payslipAccessUntil(date) >= localDateKey()
+        ? `Chỉ còn đăng nhập xem phiếu lương đến hết ${formatDate(payslipAccessUntil(date))}.`
+        : 'Tài khoản đã khóa đăng nhập, trừ nhân viên còn trong 45 ngày xem phiếu lương.'}`,
   )
 
   return (

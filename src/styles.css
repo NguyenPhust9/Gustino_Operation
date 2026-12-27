@@ -19024,3 +19024,7 @@ body { background: #f7f8f5; font-size: 14px; }
 .change-password-dialog .change-password-error { color: #a52a1c; font-weight: 600; }
 .change-password-dialog footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 4px; }
 .change-password-dialog footer button { width: auto; min-height: 44px; }
+.left-employee-page { max-width: 1100px; margin: 0 auto; padding: 16px; }
+.left-employee-page > header { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--navy); }
+.left-employee-page > header p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; }
+.left-employee-page > header button { flex: none; width: auto; min-height: 44px; }
