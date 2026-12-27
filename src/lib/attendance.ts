@@ -1,3 +1,4 @@
+import { hasLeftCompany } from './employmentStatus'
 import { createId, decodeImageForCanvas } from './browser'
 import {
   attendanceOutboxFastCount,
@@ -297,7 +298,7 @@ export async function updateEmployeeCrmDetails(
 
 export async function fetchSchedulePeople(user: AppUser, readContext = createAttendanceReadContext()): Promise<SchedulePerson[]> {
   if (!supabase) {
-    return (await fetchEmployees(user, { readContext })).map((employee, index) => ({
+    return (await fetchEmployees(user, { readContext })).filter((employee) => !hasLeftCompany(employee)).map((employee, index) => ({
       id: employee.id,
       profileId: employee.id,
       name: employee.name,
@@ -311,7 +312,7 @@ export async function fetchSchedulePeople(user: AppUser, readContext = createAtt
   const { data, error } = await supabase.rpc('list_schedule_people')
   if (error) {
     console.warn('Falling back to profiles for schedule people:', error.message)
-    return (await fetchEmployees(user, { readContext })).map((employee, index) => ({
+    return (await fetchEmployees(user, { readContext })).filter((employee) => !hasLeftCompany(employee)).map((employee, index) => ({
       id: employee.id,
       profileId: employee.id,
       name: employee.name,
@@ -322,7 +323,9 @@ export async function fetchSchedulePeople(user: AppUser, readContext = createAtt
       sortOrder: index,
     }))
   }
-  const activeProfileIds = new Set((await fetchEmployees(user, { readContext }).catch(() => [] as EmployeeProfile[])).map((employee) => employee.id))
+  const profiles = await fetchEmployees(user, { readContext }).catch(() => [] as EmployeeProfile[])
+  const activeProfileIds = new Set(profiles.map((employee) => employee.id))
+  const leftProfileIds = new Set(profiles.filter((employee) => hasLeftCompany(employee)).map((employee) => employee.id))
   const canTrustProfileFilter = (user.role === 'admin' || user.role === 'manager') && activeProfileIds.size > 0
   const activeBranches = await activeBranchIdSet(user, readContext)
   return (data || [])
@@ -338,6 +341,7 @@ export async function fetchSchedulePeople(user: AppUser, readContext = createAtt
     }))
     .filter((person: SchedulePerson) =>
       person.active !== false
+      && !(person.profileId && leftProfileIds.has(person.profileId))
       && isActiveBranch(person.branchId, activeBranches)
       && (!person.profileId || !canTrustProfileFilter || activeProfileIds.has(person.profileId)),
     )

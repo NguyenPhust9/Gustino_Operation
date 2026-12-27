@@ -602,7 +602,18 @@ function publicProfile(profile) {
     employmentType: profile.employmentType,
     positionTitle: profile.positionTitle,
     avatarUrl: profile.avatarUrl,
+    employmentStatus: profile.employmentStatus,
+    employmentStartDate: profile.employmentStartDate,
+    probationEndDate: profile.probationEndDate,
+    employmentEndDate: profile.employmentEndDate,
+    employmentNote: profile.employmentNote,
   }
+}
+
+// Same rule as src/lib/employmentStatus.ts (that file imports without extensions, so Node cannot load it).
+function hasLeftCompany(profile) {
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10)
+  return profile.employmentStatus === 'ended' && (!profile.employmentEndDate || profile.employmentEndDate <= today)
 }
 
 async function handleApi(request, response, url) {
@@ -1191,6 +1202,7 @@ async function handleApi(request, response, url) {
       if (!profile || profile.active === false || !(await passwordMatches(String(credentials.password || ''), profile.passwordHash))) {
         return json(response, 401, { error: 'Tên đăng nhập hoặc mật khẩu không đúng.' })
       }
+      if (profile.role !== 'admin' && hasLeftCompany(profile)) return json(response, 403, { error: 'Tài khoản đã khóa vì nhân viên đã nghỉ việc.' })
       const authToken = randomBytes(32).toString('hex')
       const branchIds = ['admin', 'manager', 'kitchen', 'supmt'].includes(profile.role)
         ? Array.from(new Set([profile.branchId, ...(profile.branchIds || [])]))
@@ -1352,6 +1364,9 @@ async function handleApi(request, response, url) {
       if (patch.employmentStartDate !== undefined) profile.employmentStartDate = patch.employmentStartDate || undefined
       if (patch.probationEndDate !== undefined) profile.probationEndDate = patch.probationEndDate || undefined
       if (patch.employmentEndDate !== undefined) profile.employmentEndDate = patch.employmentStatus === 'ended' ? patch.employmentEndDate : undefined
+      if (profile.role !== 'admin' && hasLeftCompany(profile)) {
+        for (const [token, session] of sessions) if (session.id === profile.id) sessions.delete(token)
+      }
       if (patch.employmentNote !== undefined) profile.employmentNote = String(patch.employmentNote || '').slice(0, 2000)
       await persist()
       return json(response, 200, publicProfile(profile))

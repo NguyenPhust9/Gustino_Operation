@@ -21,6 +21,7 @@ import { applyLanguageToDocument, useLang } from './lib/i18n'
 import { CapyLoadingWindow } from './components/GlobalLoadingOverlay'
 import { LazyRouteErrorBoundary } from './components/LazyRouteErrorBoundary'
 import { lazyWithReload } from './lib/lazyRoute'
+import { hasLeftCompany } from './lib/employmentStatus'
 import { KpiConfigurationBoundary } from './components/KpiConfigurationBoundary'
 
 const InventoryPage = lazyWithReload(() => import('./pages/InventoryPage').then((module) => ({ default: module.InventoryPage })))
@@ -353,7 +354,7 @@ function App() {
     void (async () => {
       const { data: profile, error } = await supabase
         .from('profiles')
-        .select('role, branch_id, active, can_roam_branches')
+        .select('role, branch_id, active, can_roam_branches, employment_status, employment_end_date')
         .eq('id', user.id)
         .maybeSingle()
       if (!active || error) return
@@ -363,7 +364,9 @@ function App() {
         email: user.email,
       })
       let branchId = profile?.branch_id || user.branchId
-      let blocked = !profile || profile.active === false
+      let blocked = !profile || profile.active === false || (role !== 'admin' && hasLeftCompany({
+        employmentStatus: profile.employment_status, employmentEndDate: profile.employment_end_date || undefined,
+      }))
       if (!blocked && (role === 'staff' || role === 'shift_leader' || role === 'cashier' || canRoamBranches)) {
         if (!branchId && !canRoamBranches) {
           blocked = true

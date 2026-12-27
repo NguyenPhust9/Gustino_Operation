@@ -1514,6 +1514,22 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     }
   }
 
+  /** Đổi nhanh từ danh sách: giữ nguyên ngày vào làm, thử việc và ghi chú của hồ sơ. */
+  async function changeEmploymentStatus(employee: EmployeeProfile, status: EmploymentStatus, endDate?: string) {
+    const updated = await updateEmployeeCrmDetails(user, employee.id, {
+      employmentStatus: status,
+      employmentStartDate: employee.employmentStartDate || '',
+      probationEndDate: employee.probationEndDate || '',
+      employmentEndDate: endDate || '',
+      employmentNote: employee.employmentNote || '',
+    })
+    const patch = {
+      employmentStatus: updated.employmentStatus,
+      employmentEndDate: updated.employmentEndDate,
+    }
+    setEmployees((items) => items.map((item) => item.id === employee.id ? { ...item, ...patch } : item))
+  }
+
   async function createBranchFromCrm(event: React.FormEvent) {
     event.preventDefault()
     const name = branchDraft.name.trim()
@@ -3980,6 +3996,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   createOpen={showCreateAccount}
                   onToggleCreate={readOnly ? undefined : () => setShowCreateAccount((current) => !current)}
                   onOpenEmployee={openEmployeeCrm}
+                  onChangeStatus={user.role === 'admin' ? changeEmploymentStatus : undefined}
                 />
               )}
               {!crmEmployeeId && !crmBranchId && accountsDirectory === 'employees' && showCreateAccount && !readOnly && <div className="admin-crm-create-panel">

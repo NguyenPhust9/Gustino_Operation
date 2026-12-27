@@ -12,6 +12,7 @@ import {
 import { branchName, useConfiguredBranches } from '../lib/branches'
 import { downloadBlob } from '../lib/browser'
 import { localDateKey } from '../lib/dates'
+import { hasLeftCompany } from '../lib/employmentStatus'
 import { Time24Field } from './Time24Field'
 import type { AppUser, AttendanceAdjustmentRequest, AttendanceRecord, EmployeeProfile, ShiftRegistration } from '../types'
 
@@ -103,6 +104,7 @@ export function AttendanceAdjustmentArchive({ user }: { user: AppUser }) {
     const search = normalizeSearch(supplementEmployeeSearch)
     return employees
       .filter((employee) => employee.active !== false
+        && !hasLeftCompany(employee)
         && Boolean(employee.branchId)
         && ['staff', 'shift_leader'].includes(employee.role)
         && (!search || normalizeSearch(`${employee.name} ${branchName(employee.branchId || '')}`).includes(search)))

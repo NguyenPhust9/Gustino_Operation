@@ -5505,6 +5505,32 @@ textarea { min-height: 100px; resize: vertical; }
 .admin-status-badge.probation { background: #fff5dd; color: #9b6500; }
 .admin-status-badge.ended,
 .admin-status-badge.inactive { background: #f3f4f6; color: #6d7785; }
+.employee-status-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.employee-status-tabs button { min-height: 34px; padding: 6px 12px; border: 1px solid var(--workspace-line, var(--line)); border-radius: 6px; background: #fff; color: #52637a; font-size: 12px; font-weight: 700; }
+.employee-status-tabs button b { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.employee-status-tabs button[aria-pressed="true"] { border-color: #1764b0; background: #edf5ff; color: #1764b0; }
+.employee-status-notice,
+.employee-bulk-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; padding: 8px 12px; border: 1px solid #cfe0f3; border-radius: 6px; background: #f3f8fe; color: #23405f; font-size: 13px; }
+.employee-status-notice span { flex: 1 1 160px; }
+.employee-status-notice.failed { border-color: #f0c9c4; background: #fdf3f2; color: #8f2c20; }
+.employee-bulk-bar { position: sticky; top: 0; z-index: 3; }
+.employee-bulk-bar label { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.employee-bulk-bar input { width: auto; min-height: 36px; padding: 4px 8px; font-size: 13px; }
+.employee-status-notice button,
+.employee-bulk-bar button,
+.employee-quick-end,
+.employee-quick-return { min-height: 32px; padding: 5px 11px; border: 1px solid #c9d4e1; border-radius: 6px; background: #fff; color: #33475f; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.employee-bulk-bar .employee-bulk-submit { border-color: #b3392b; background: #b3392b; color: #fff; }
+.employee-quick-end:hover:not(:disabled) { border-color: #b3392b; color: #b3392b; }
+.employee-quick-return:hover:not(:disabled) { border-color: #1764b0; color: #1764b0; }
+.admin-data-table .employee-select-cell { width: 44px; padding: 0; text-align: center; cursor: default; }
+.employee-select-cell label { display: grid; min-height: 44px; place-items: center; cursor: pointer; }
+.employee-select-cell input { width: 17px; height: 17px; min-height: 0; margin: 0; }
+.employee-table tbody tr.selected { background: #edf5ff; }
+.employee-table tbody tr.ended .admin-table-person { opacity: .6; }
+.employee-end-date { display: block; margin-top: 3px; color: #6d7785; font-size: 11px; }
+.admin-data-table .employee-row-actions { text-align: right; white-space: nowrap; }
+.employee-row-actions .admin-row-action { margin-left: 8px; }
 .admin-row-action { border: 0; background: transparent; color: var(--workspace-blue-dark, #0f5fce); white-space: nowrap; font-weight: 850; }
 .management-workspace .admin-accounts > .admin-crm-create-panel {
   position: fixed;

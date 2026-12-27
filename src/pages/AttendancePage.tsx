@@ -1,3 +1,4 @@
+import { hasLeftCompany } from '../lib/employmentStatus'
 import { useEffect, useMemo, useState } from 'react'
 import {
   buildAttendanceReport,
@@ -1258,7 +1259,7 @@ function SharedScheduleBoard({
       })
     }
     for (const employee of employees) {
-      if ((!employee.branchId && !employee.canRoamBranches) || employee.active === false) continue
+      if ((!employee.branchId && !employee.canRoamBranches) || employee.active === false || hasLeftCompany(employee)) continue
       const targetEmployeeBranch = employee.canRoamBranches ? branchId : employee.branchId!
       if (byProfile.has(employee.id)) {
         if (employee.canRoamBranches) {

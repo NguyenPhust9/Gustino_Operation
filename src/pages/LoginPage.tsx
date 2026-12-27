@@ -3,6 +3,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase'
 import type { AppUser, Role } from '../types'
 import { isRoamingStaffIdentity, normalizeRole } from '../lib/access'
 import { usernameToEmail } from '../lib/authIdentity'
+import { hasLeftCompany } from '../lib/employmentStatus'
 import { consumeSessionExpiredNotice } from '../lib/sessionExpiry'
 import { AppFooter } from '../components/AppFooter'
 
@@ -11,6 +12,8 @@ interface Props {
 }
 
 const LEGACY_ACCOUNT_DOMAIN = 'gustino.vn'
+
+const LEFT_COMPANY_MESSAGE = 'Tài khoản đã khóa vì nhân viên đã nghỉ việc. Vui lòng liên hệ quản lý nếu có nhầm lẫn.'
 
 export function LoginPage({ onLogin }: Props) {
   const [username, setUsername] = useState('')
@@ -46,18 +49,26 @@ export function LoginPage({ onLogin }: Props) {
         if (authError) throw new Error(
           authError.message.toLowerCase().includes('invalid login')
             ? 'Tên đăng nhập hoặc mật khẩu không đúng.'
-            : authError.message,
+            : authError.code === 'user_banned' || authError.message.toLowerCase().includes('banned')
+              ? LEFT_COMPANY_MESSAGE
+              : authError.message,
         )
         if (!data.user) throw new Error('Không thể đăng nhập. Vui lòng thử lại.')
         const metadata = data.user.user_metadata
         const { data: profile } = await supabase
           .from('profiles')
-          .select('full_name, role, branch_id, can_roam_branches, active, employment_type, position_title, avatar_url')
+          .select('full_name, role, branch_id, can_roam_branches, active, employment_type, position_title, avatar_url, employment_status, employment_end_date')
           .eq('id', data.user.id)
           .maybeSingle()
         if (!profile || profile.active === false) {
           await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
           throw new Error('Tài khoản này đã bị khóa hoặc chưa được cấp hồ sơ nhân sự.')
+        }
+        if (profile.role !== 'admin' && hasLeftCompany({
+          employmentStatus: profile.employment_status, employmentEndDate: profile.employment_end_date || undefined,
+        })) {
+          await supabase.auth.signOut({ scope: 'local' }).catch(() => undefined)
+          throw new Error(LEFT_COMPANY_MESSAGE)
         }
         const role = normalizeRole((profile?.role || metadata.role || 'shift_leader') as Role)
         const canRoamBranches = Boolean(profile?.can_roam_branches) || isRoamingStaffIdentity({
