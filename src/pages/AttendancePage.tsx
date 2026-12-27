@@ -1135,6 +1135,10 @@ function RegistrationPanel({
   )
 }
 
+function isScheduleExemptRole(role: AppUser['role']) {
+  return role === 'admin' || role === 'manager'
+}
+
 function SharedScheduleBoard({
   user, shifts, registrations, people, employees, range, onRangeChange, onChanged, onFeedback,
 }: {
@@ -1281,8 +1285,11 @@ function SharedScheduleBoard({
     }
     return [...byProfile.values(), ...unlinked]
   }, [people, employees, branchId, user.id, user.name, user.role, user.branchId, user.canRoamBranches, user.employmentType, user.positionTitle])
+  // Admin và Quản lý chỉ xếp lịch cho người khác, không đi ca nên không có dòng trên bảng.
+  const managementIds = new Set(employees.filter((employee) => isScheduleExemptRole(employee.role)).map((employee) => employee.id))
+  if (isScheduleExemptRole(user.role)) managementIds.add(user.id)
   const schedulePeople = mergedPeople
-    .filter((person) => person.branchId === branchId && person.active)
+    .filter((person) => person.branchId === branchId && person.active && !(person.profileId && managementIds.has(person.profileId)))
     .sort((a, b) => {
       const aIsMe = a.profileId === user.id ? 0 : 1
       const bIsMe = b.profileId === user.id ? 0 : 1
@@ -1392,7 +1399,7 @@ function SharedScheduleBoard({
   useEffect(() => {
     if (!overtimePersonId && ownPerson) setOvertimePersonId(ownPerson.id)
     if (!isScheduleManager && ownPerson && overtimePersonId !== ownPerson.id) setOvertimePersonId(ownPerson.id)
-    if (isScheduleManager && overtimePersonId && !schedulePeople.some((person) => person.id === overtimePersonId)) {
+    if (isScheduleManager && (overtimePersonId || !ownPerson) && !schedulePeople.some((person) => person.id === overtimePersonId)) {
       setOvertimePersonId(schedulePeople[0]?.id || '')
     }
   }, [isScheduleManager, ownPerson?.id, overtimePersonId, schedulePeople, user.role])

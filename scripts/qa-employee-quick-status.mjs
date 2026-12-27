@@ -87,6 +87,19 @@ try {
   await page.screenshot({ path: join(out, '5-board.png') })
   assert.equal(await card('Nhân viên An').count(), 0, 'Ended staff hidden from registration board')
   assert.equal(await card('Nhân viên Chi').count(), 1)
+  const management = people.filter((p) => p.role === 'admin' || p.role === 'manager').map((p) => p.name)
+  assert.ok(management.length > 0)
+  for (const value of await branch.locator('option').evaluateAll((items) => items.map((item) => item.value))) {
+    await branch.selectOption(value)
+    await page.waitForTimeout(300)
+    const names = await page.locator('.schedule-vcard-head strong').allInnerTexts()
+    for (const name of [...management, admin.name]) assert.ok(!names.some((item) => item.replace(' · Tôi', '') === name), `${name} is not on the board`)
+  }
+  await branch.selectOption('gold-coast')
+  await page.getByRole('button', { name: '+ Tăng ca' }).click()
+  const overtime = page.locator('.overtime-form select')
+  assert.ok(await overtime.inputValue(), 'Overtime starts on a real employee')
+  assert.doesNotMatch(await overtime.innerText(), / · Tôi/)
   assert.deepEqual(errors, [])
   console.log('EMPLOYEE_QUICK_STATUS_OK', out)
 } catch (error) {
