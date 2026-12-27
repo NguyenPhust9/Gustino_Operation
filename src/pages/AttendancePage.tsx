@@ -1136,7 +1136,7 @@ function RegistrationPanel({
 }
 
 function isScheduleExemptRole(role: AppUser['role']) {
-  return role === 'admin' || role === 'manager'
+  return role === 'admin' || role === 'manager' || role === 'supmt'
 }
 
 function SharedScheduleBoard({
@@ -1285,7 +1285,7 @@ function SharedScheduleBoard({
     }
     return [...byProfile.values(), ...unlinked]
   }, [people, employees, branchId, user.id, user.name, user.role, user.branchId, user.canRoamBranches, user.employmentType, user.positionTitle])
-  // Admin và Quản lý chỉ xếp lịch cho người khác, không đi ca nên không có dòng trên bảng.
+  // Admin, Quản lý và SUP MT không đi ca nên không có dòng trên bảng.
   const managementIds = new Set(employees.filter((employee) => isScheduleExemptRole(employee.role)).map((employee) => employee.id))
   if (isScheduleExemptRole(user.role)) managementIds.add(user.id)
   const schedulePeople = mergedPeople

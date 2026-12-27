@@ -24,6 +24,8 @@ try {
     const r = await fetch(`${api}/api/attendance/employees`, { method: 'POST', headers, body: JSON.stringify({ name, username: `qa${i}test`, email: `qa${i}test@gustino.vn`, password: 'Test123456', temporaryPassword: 'Test123456', role: 'staff', branchId: 'gold-coast', employmentType: 'part_time', positionTitle: 'Part-time' }) })
     assert.equal(r.status, 200, await r.text())
   }
+  const sup = await fetch(`${api}/api/attendance/employees`, { method: 'POST', headers, body: JSON.stringify({ name: 'Giám sát Em', username: 'qasuptest', email: 'qasuptest@gustino.vn', password: 'Test123456', temporaryPassword: 'Test123456', role: 'staff', branchId: 'gold-coast', positionTitle: 'SUP MT' }) })
+  assert.equal(sup.status, 200, await sup.text())
   vite = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: await freePort(), strictPort: true, hmr: false, proxy: { '/api': api } } })
   await vite.listen()
   const base = vite.resolvedUrls.local[0].replace(/\/$/, '')
@@ -32,7 +34,14 @@ try {
   await context.addInitScript((user) => localStorage.setItem('gustino_user_v1', JSON.stringify(user)), admin)
   const login = (i) => fetch(`${api}/api/attendance/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: `qa${i}test@gustino.vn`, password: 'Test123456' }) }).then((r) => r.status)
   assert.equal(await login(0), 200)
-  const people = await fetch(`${api}/api/attendance/employees`, { headers }).then((r) => r.json())
+  // The LAN server cannot create SUP MT accounts, so the role is set on the way to the browser.
+  const withSupMt = (rows) => rows.map((p) => p.name === 'Giám sát Em' ? { ...p, role: 'supmt' } : p)
+  const people = withSupMt(await fetch(`${api}/api/attendance/employees`, { headers }).then((r) => r.json()))
+  await context.route('**/api/attendance/employees', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const response = await route.fetch()
+    return route.fulfill({ response, json: withSupMt(await response.json()) })
+  })
   // The old RPC still returns staff who left; the board must hide them by itself.
   await context.route('https://qa-fake.supabase.co/**', (route) => route.fulfill({
     status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
@@ -87,8 +96,8 @@ try {
   await page.screenshot({ path: join(out, '5-board.png') })
   assert.equal(await card('Nhân viên An').count(), 0, 'Ended staff hidden from registration board')
   assert.equal(await card('Nhân viên Chi').count(), 1)
-  const management = people.filter((p) => p.role === 'admin' || p.role === 'manager').map((p) => p.name)
-  assert.ok(management.length > 0)
+  const management = people.filter((p) => ['admin', 'manager', 'supmt'].includes(p.role)).map((p) => p.name)
+  assert.ok(management.includes('Giám sát Em'))
   for (const value of await branch.locator('option').evaluateAll((items) => items.map((item) => item.value))) {
     await branch.selectOption(value)
     await page.waitForTimeout(300)
