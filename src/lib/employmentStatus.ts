@@ -14,6 +14,11 @@ export function hasLeftCompany(
     && (!employee.employmentEndDate || employee.employmentEndDate <= today)
 }
 
+/** Đang làm việc: tài khoản còn dùng và chưa nghỉ. Dùng khi hiển thị, đếm nhân sự hiện tại. */
+export function isCurrentStaff(employee: Pick<EmployeeProfile, 'active' | 'employmentStatus' | 'employmentEndDate'>) {
+  return employee.active !== false && !hasLeftCompany(employee)
+}
+
 /** Số ngày còn xem được phiếu lương sau khi nghỉ. Khớp với migration 20261227000300. */
 export const PAYSLIP_ACCESS_DAYS = 45
 

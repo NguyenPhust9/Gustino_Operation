@@ -78,6 +78,20 @@ try {
   await page.screenshot({ path: join(out, '4-mobile.png') })
   await page.setViewportSize({ width: 1440, height: 900 })
 
+  // Branch screens show the same status: An and Bình left, the other three still work there.
+  const atBranch = people.filter((p) => p.branchId === 'gold-coast')
+  const working = atBranch.length - 2
+  await open('/admin/branches')
+  await page.locator('.admin-branches-page tbody tr').filter({ hasText: `${working}/${atBranch.length} đang làm việc` }).first().waitFor()
+  await open('/admin/branches/gold-coast/employees')
+  const person = (name) => page.locator('.admin-crm-people-list button', { hasText: name })
+  await person('Nhân viên An').waitFor()
+  assert.match(await person('Nhân viên An').innerText(), /Nghỉ việc từ/)
+  assert.match(await person('Nhân viên Chi').innerText(), /Đang làm việc/)
+  assert.match(await page.locator('.admin-crm-metrics').innerText(), new RegExp(`${working} đang làm việc`))
+  assert.match(await page.locator('.admin-crm-people-list button').last().innerText(), /Nghỉ việc/, 'Left staff listed last')
+  await page.screenshot({ path: join(out, '6-branch.png'), fullPage: true })
+
   await open('/admin/attendance')
   const picker = page.locator('.attendance-supplement-form select').first()
   await picker.locator('option', { hasText: 'Nhân viên Dung' }).waitFor({ state: 'attached' })

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Pagination } from '../../components/admin/Pagination'
 import { ErpListToolbar } from '../../components/admin/ErpListToolbar'
+import { isCurrentStaff } from '../../lib/employmentStatus'
 import type { SalesReceipt } from '../../lib/salesReceipts'
 import type { Branch, EmployeeProfile } from '../../types'
 
@@ -30,7 +31,7 @@ export function BranchesPage({ branches, employees, receipts, from, to, loading,
     return {
       branch,
       employeeCount: staff.length,
-      activeCount: staff.filter((employee) => employee.active !== false).length,
+      activeCount: staff.filter(isCurrentStaff).length,
       receiptCount: sales.length,
       revenue: sales.reduce((sum, receipt) => sum + receipt.totalAmount, 0),
     }
@@ -61,7 +62,7 @@ export function BranchesPage({ branches, employees, receipts, from, to, loading,
           <tbody>{visibleRows.map(({ branch, employeeCount, activeCount, receiptCount, revenue }) => (
             <tr key={branch.id} onClick={() => onOpenBranch(branch)}>
               <td><span className="admin-table-person"><i>{branch.name.slice(0, 1).toUpperCase()}</i><b>{branch.name}</b></span></td>
-              <td>{activeCount}/{employeeCount} đang hoạt động</td><td>{receiptCount}</td>
+              <td>{activeCount}/{employeeCount} đang làm việc</td><td>{receiptCount}</td>
               <td><b>{formatMoney(revenue)}</b><small>{from} → {to}</small></td>
               <td>
                 <span className="admin-branch-row-actions">

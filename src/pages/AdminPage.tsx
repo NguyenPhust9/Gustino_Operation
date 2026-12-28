@@ -1,3 +1,4 @@
+import { hasLeftCompany, isCurrentStaff } from '../lib/employmentStatus'
 import { branchBillTarget, calculateBillCommissions, usesBillCommission } from '../lib/billCommission'
 import { BillCommissionSettingsPanel } from '../components/BillCommissionSettingsPanel'
 import { KpiSettingsPanel } from '../components/KpiSettingsPanel'
@@ -2550,7 +2551,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
               to={to}
               branchCount={visibleBranches.length}
               revenue={periodRevenueRows.reduce((sum, row) => sum + row.revenue, 0)}
-              employeeCount={employees.filter((employee) => employee.active !== false).length}
+              employeeCount={employees.filter(isCurrentStaff).length}
               activeUsers={activeUsers}
               showActiveUsers={user.role === 'admin'}
               recentBills={overviewBillRows}
@@ -3651,6 +3652,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
               {crmBranchId && (() => {
                 const branch = visibleBranches.find((item) => item.id === crmBranchId) as ConfigBranch | undefined
                 const branchEmployees = accountEmployees.filter((employee) => employee.branchId === crmBranchId)
+                  .sort((a, b) => Number(isCurrentStaff(b)) - Number(isCurrentStaff(a)))
                 const branchReceipts = salesReceipts.filter((receipt) =>
                   receipt.branchId === crmBranchId && receipt.businessDate >= from && receipt.businessDate <= to,
                 )
@@ -3676,7 +3678,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                       <div><small>HỒ SƠ CHI NHÁNH</small><h3>{branch?.name}</h3><p>{branch?.address || 'Chưa cập nhật địa chỉ'} · {branch?.manager || 'Chưa gán quản lý phụ trách'}</p></div>
                     </div>
                     <div className="admin-crm-metrics">
-                      <article><span>Nhân sự</span><strong>{branchEmployees.length}</strong><small>{branchEmployees.filter((item) => item.active !== false).length} đang hoạt động</small></article>
+                      <article><span>Nhân sự</span><strong>{branchEmployees.length}</strong><small>{branchEmployees.filter(isCurrentStaff).length} đang làm việc</small></article>
                       <article><span>Doanh thu kỳ này</span><strong>{formatMoney(branchReceipts.reduce((sum, receipt) => sum + receipt.totalAmount, 0))}</strong><small>{branchReceipts.length} hóa đơn</small></article>
                       <article><span>Khoảng dữ liệu</span><strong>{from}</strong><small>đến {to}</small></article>
                     </div>
@@ -3720,7 +3722,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                             {employee.avatarUrl ? <img src={employee.avatarUrl} alt="" /> : employee.name.slice(0, 1).toUpperCase()}
                           </span>
                           <span><b>{employee.name}</b><small>{employee.positionTitle || roleLabel(employee.role)} · @{emailToUsername(employee.email) || employee.id}</small></span>
-                          <em>{employee.active === false ? 'Ngừng hoạt động' : 'Đang hoạt động'}</em>
+                          <em>{employee.active === false ? 'Ngừng hoạt động' : hasLeftCompany(employee) ? `Nghỉ việc${employee.employmentEndDate ? ` từ ${formatDate(employee.employmentEndDate)}` : ''}` : 'Đang làm việc'}</em>
                           <i>→</i>
                         </button>
                       ))}
@@ -3796,7 +3798,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                       </div>
                     </div>
                     <div className="admin-crm-metrics">
-                      <article><span>Tình trạng</span><strong>{employeeCrmDraft.employmentStatus === 'probation' ? 'Thử việc' : employeeCrmDraft.employmentStatus === 'ended' ? 'Nghỉ việc' : 'Đang làm việc'}</strong><small>{employee.active === false ? 'Tài khoản đã vô hiệu hóa' : 'Tài khoản đang hoạt động'}</small></article>
+                      <article><span>Tình trạng</span><strong>{employeeCrmDraft.employmentStatus === 'probation' ? 'Thử việc' : employeeCrmDraft.employmentStatus === 'ended' ? 'Nghỉ việc' : 'Đang làm việc'}</strong><small>{employee.active === false ? 'Tài khoản đã vô hiệu hóa' : hasLeftCompany(employee) ? 'Đã nghỉ việc, không vào app làm việc được' : 'Tài khoản đang hoạt động'}</small></article>
                       <article><span>Doanh thu kỳ này</span><strong>{formatMoney(revenue)}</strong><small>{employeeReceipts.length} hóa đơn</small></article>
                       <article><span>Giờ công kỳ này</span><strong>{formatNumber(hours)}</strong><small>{employeeRecords.length} lượt chấm công</small></article>
                       <article><span>Tài khoản</span><strong>@{emailToUsername(employee.email) || employee.id}</strong><small>{roleLabel(employee.role)}</small></article>
