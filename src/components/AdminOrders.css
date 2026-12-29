@@ -67,9 +67,9 @@
 .admin-orders .ao-history { display: grid; gap: 12px; padding: 14px 20px 18px; }
 .admin-orders .ao-history th { background: #eef2f6; }
 .admin-orders .ao-status { display: inline-block; padding: 5px 12px; border-radius: 8px; font-size: 13px; font-weight: 700; white-space: nowrap; }
-.admin-orders .ao-status.pending { background: #fdeebb; color: #8a5300; }
-.admin-orders .ao-status.acknowledged { background: #d6f0c5; color: #2c6500; }
-.admin-orders .ao-status.fulfilled { background: #dbeafe; color: #1e4b9c; }
+.admin-orders .ao-status.pending { background: #dbeafe; color: #1e4b9c; }
+.admin-orders .ao-status.acknowledged { background: #fdeebb; color: #8a5300; }
+.admin-orders .ao-status.fulfilled { background: #d6f0c5; color: #2c6500; }
 .admin-orders .ao-status.cancelled { background: #fbe3e0; color: #a3261b; }
 .admin-orders .ao-row-actions { display: inline-flex; gap: 8px; }
 .admin-orders .ao-more { justify-self: center; }

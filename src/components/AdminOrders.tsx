@@ -52,8 +52,9 @@ function orderStatus(order: SupplyOrder): SupplyRequestStatus {
   return (['pending', 'acknowledged', 'fulfilled'] as const).find((status) => order.items.some((item) => item.status === status)) || 'cancelled'
 }
 
+// Đơn của admin không qua bước duyệt: gửi là bếp thấy, bếp xác nhận rồi báo làm xong.
 function statusLabel(status: SupplyRequestStatus) {
-  return status === 'pending' ? 'Chờ duyệt' : status === 'acknowledged' ? 'Đã duyệt' : status === 'fulfilled' ? 'Đã giao' : 'Đã hủy'
+  return status === 'pending' ? 'Đã gửi bếp' : status === 'acknowledged' ? 'Bếp đã xác nhận' : status === 'fulfilled' ? 'Bếp đã làm xong' : 'Đã hủy'
 }
 
 /** Trang Đặt hàng của admin: tạo đơn cho từng chi nhánh, xem trước và lịch sử đơn đã gửi. */
@@ -131,7 +132,7 @@ export function AdminOrders(props: Props) {
         lines: filled.map((line) => ({ productName: line.productName.trim(), quantity: Number(line.quantity), unit: line.unit, note: line.note.trim() })),
       }])
       resetForm()
-      setNotice(`Đã tạo đơn hàng cho ${branch.name}.`)
+      setNotice(`Đã gửi đơn của ${branch.name} cho bếp.`)
       props.onChanged()
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể tạo đơn đặt hàng.')
@@ -160,7 +161,7 @@ export function AdminOrders(props: Props) {
     if (busy || !items.length) return
     const name = branchName(order.branchId)
     const accepted = items.some((item) => item.status === 'acknowledged')
-    if (!window.confirm(`Hủy đơn ${orderCode(order)} của ${name}?${accepted ? '\nBếp đã duyệt đơn này, hãy báo bếp biết.' : ''}`)) return
+    if (!window.confirm(`Hủy đơn ${orderCode(order)} của ${name}?${accepted ? '\nBếp đã xác nhận đơn này, hãy báo bếp biết.' : ''}`)) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -168,7 +169,7 @@ export function AdminOrders(props: Props) {
       const cancelled = await cancelSupplyRequests(user, items.map((item) => item.id))
       setNotice(cancelled === items.length
         ? `Đã hủy đơn ${orderCode(order)} của ${name}.`
-        : `Hủy được ${cancelled}/${items.length} món. Món còn lại bếp đã giao hoặc đã đổi trạng thái.`)
+        : `Hủy được ${cancelled}/${items.length} món. Món còn lại bếp đã làm xong hoặc đã đổi trạng thái.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể hủy đơn đặt hàng.')
     } finally {
