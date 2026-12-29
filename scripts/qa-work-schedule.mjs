@@ -52,6 +52,11 @@ try {
   const salary = (id, period) => lib.resolveWage(wages, id, 'full_time', period)?.wage.monthlySalary
   assert.deepEqual([salary('z', '2025-12'), salary('z', '2026-05'), salary('z', '2026-06'), salary('e', '2026-07'), salary('e', '2026-08')], [undefined, 5000000, 6000000, 9000000, 6000000])
 
+  const reg = (startTime, endTime, extra = {}) => ({ userId: 'u', workDate: '2027-01-02', branchId: 'x', status: 'approved', startTime, endTime, ...extra })
+  const imported = lib.planFromRegistrations([reg('18:00:00', '21:00:00'), reg('10:00:00', '14:00:00', { branchId: 'y' }), reg('18:00:00', '21:00:00'), reg('07:00', '15:00', { workDate: '2027-01-03', status: 'rejected' }), reg('07:00', '15:00', { userId: 'v' }), reg('14:00', '22:00', { userId: 'v' })])
+  assert.deepEqual(imported.entries.map((item) => item.segments), [[seg('10:00', '14:00', 'y'), seg('18:00', '21:00', 'x')]])
+  assert.deepEqual(imported.conflicts.map((item) => item.employeeId), ['v'])
+
   if (demo) {
     const month = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7)
     const entry = (person, d, segments) => ({ employeeId: person.id, workDate: `${month}-${String(d).padStart(2, '0')}`, status: segments ? 'work' : 'OFF', segments: segments || [], extraHours: 0, note: '' })
@@ -64,6 +69,12 @@ try {
     await new Promise(() => {})
   }
 
+  // Two registered days of the full-timer; on one of them the admin will already have planned a shift.
+  for (const [workDate, startTime, endTime] of [['2027-01-04', '09:00', '17:00'], ['2027-01-20', '09:00', '21:00']]) {
+    const user = await login('qa.full')
+    const r = await call('/attendance/registrations', 'POST', { id: `r-${workDate}`, userId: full.id, userName: full.name, branchId: 'gold-coast', workDate, startTime, endTime, note: '', createdAt: new Date().toISOString() }, user)
+    assert.equal(r.status, 200, JSON.stringify(r.data))
+  }
   // Server refuses everyone but the admin.
   const leader = await login('catruong')
   for (const path of ['/work-schedule', '/work-schedule/wages']) assert.equal((await call(path, 'GET', undefined, leader)).status, 403)
@@ -120,6 +131,20 @@ try {
   const find = (person, date) => entries.find((item) => item.employeeId === person.id && item.workDate === date)
   assert.deepEqual([find(full, '2027-01-08').extraHours, find(full, '2027-01-15').extraHours, find(full, '2027-01-15').note, find(full, '2027-01-15').segments.length], [1, 0, '', 2])
   assert.equal(find(lead, '2027-01-11').segments[0].start, '14:00')
+  // Import from registrations: blanks only, and pressing it again changes nothing.
+  const pull = page.getByRole('button', { name: 'Lấy từ lịch đăng ký ca' })
+  await pull.click(); await page.getByText('Đã lấy 1 ô từ lịch đăng ký ca').waitFor()
+  await cell(full, '20/01').getByText('09:00-21:00').waitFor()
+  assert.match(await cell(full, '04/01').innerText(), /06:30-14:30/)
+  await pull.click(); await page.getByText('Không có ô mới để lấy').waitFor()
+  assert.equal((await saved()).length, 14)
+  await page.screenshot({ path: join(out, '2-import.png') })
+  await cell(full, '20/01').click(); await dialog.getByRole('button', { name: 'Xóa ô' }).click(); await saved()
+  // Someone added from another branch shows what is already planned for them there.
+  await call('/work-schedule', 'PUT', { entries: [{ employeeId: away.id, workDate: '2027-01-21', ...plan([seg('08:00', '16:00', 'lotte-vt')]) }] })
+  await page.getByLabel('Thêm người chi nhánh khác').selectOption(away.id)
+  await cell(away, '21/01').getByText('08:00-16:00').waitFor()
+  await call('/work-schedule', 'DELETE', { employeeId: away.id, workDate: '2027-01-21' })
   // Wages
   await page.getByRole('button', { name: 'Công & lương' }).click()
   await page.getByText(/Chưa có lương của/).waitFor()

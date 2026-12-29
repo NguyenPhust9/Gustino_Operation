@@ -924,9 +924,12 @@ async function handleApi(request, response, url) {
     }
     const input = await body(request)
     if (request.method === 'PUT') {
-      const items = (wages ? input.wages : input.entries) || []
+      const taken = new Set(store[field].map(keyOf))
+      const items = ((wages ? input.wages : input.entries) || []).filter((item) => !input.onlyEmpty || !taken.has(keyOf(item)))
       const keys = new Set(items.map(keyOf))
       store[field] = [...store[field].filter((item) => !keys.has(keyOf(item))), ...items]
+      await persist()
+      return json(response, 200, { ok: true, saved: items.length })
     } else if (request.method === 'DELETE' && !wages) {
       store[field] = store[field].filter((item) => keyOf(item) !== keyOf(input))
     } else return json(response, 405, { error: 'Không hỗ trợ.' })

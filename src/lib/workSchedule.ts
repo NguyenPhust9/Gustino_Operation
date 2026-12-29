@@ -1,7 +1,7 @@
 // Lịch làm do admin xếp. Đây là KẾ HOẠCH: không ghi sang đăng ký ca, chấm công hay phiếu lương.
 import { apiJson } from './core'
 import { shouldUseLanApi, supabase } from './supabase'
-import type { AppUser, EmployeeProfile } from '../types'
+import type { AppUser, EmployeeProfile, ShiftRegistration } from '../types'
 
 export interface ScheduleSegment { start: string; end: string; branchId: string }
 export interface DayPlan { status: 'work' | 'OFF'; segments: ScheduleSegment[]; extraHours: number; note: string }
@@ -92,6 +92,25 @@ export function branchShare(plan: DayPlan | undefined, branchId: string) {
   return total ? plan.segments.filter((segment) => segment.branchId === branchId).reduce((sum, segment) => sum + segmentHours(segment), 0) / total : 0
 }
 
+/** Đổi ca đã duyệt bên Lịch đăng ký ca thành ô lịch. Chỉ đọc; ngày có ca trùng giờ được trả về ở `conflicts` để admin tự xếp. */
+export function planFromRegistrations(registrations: ShiftRegistration[]) {
+  const days = new Map<string, WorkScheduleEntry>()
+  for (const item of registrations) {
+    if (item.status !== 'approved') continue
+    const key = `${item.userId}|${item.workDate}`
+    const entry = days.get(key) || { employeeId: item.userId, workDate: item.workDate, status: 'work' as const, segments: [], extraHours: 0, note: '' }
+    const segment = { start: item.startTime.slice(0, 5), end: item.endTime.slice(0, 5), branchId: item.branchId }
+    if (!entry.segments.some((other) => other.start === segment.start && other.end === segment.end)) entry.segments.push(segment)
+    days.set(key, entry)
+  }
+  const entries: WorkScheduleEntry[] = [], conflicts: WorkScheduleEntry[] = []
+  for (const entry of days.values()) {
+    entry.segments.sort((a, b) => a.start.localeCompare(b.start))
+    ;(validatePlan(entry) ? conflicts : entries).push(entry)
+  }
+  return { entries, conflicts }
+}
+
 function assertAdmin(user: AppUser) {
   if (user.role !== 'admin') throw new Error('Chỉ Admin hệ thống được xếp lịch làm.')
 }
@@ -138,6 +157,11 @@ export async function fetchWorkSchedule(user: AppUser, filters: { branchId: stri
     .order('employee_id').order('work_date').range(from, to))).map(mapEntry)
 }
 
+const entryRow = (user: AppUser, entry: WorkScheduleEntry) => ({
+  employee_id: entry.employeeId, work_date: entry.workDate, status: entry.status, segments: entry.segments,
+  extra_hours: entry.extraHours, note: entry.note, updated_by: user.id, updated_at: new Date().toISOString(),
+})
+
 export async function saveWorkSchedule(user: AppUser, entries: WorkScheduleEntry[]): Promise<void> {
   assertAdmin(user)
   if (!entries.length) return
@@ -147,11 +171,20 @@ export async function saveWorkSchedule(user: AppUser, entries: WorkScheduleEntry
     await apiJson('/work-schedule', { method: 'PUT', body: JSON.stringify({ entries }) }, { user })
     return
   }
-  const { error } = await supabase.from('work_schedule_entries').upsert(entries.map((entry) => ({
-    employee_id: entry.employeeId, work_date: entry.workDate, status: entry.status, segments: entry.segments,
-    extra_hours: entry.extraHours, note: entry.note, updated_by: user.id, updated_at: new Date().toISOString(),
-  })), { onConflict: 'employee_id,work_date' })
+  const { error } = await supabase.from('work_schedule_entries').upsert(entries.map((entry) => entryRow(user, entry)), { onConflict: 'employee_id,work_date' })
   if (error) throw readable(error)
+}
+
+/** Chỉ điền ô còn trống: máy chủ tự bỏ qua ô đã có lịch, kể cả ô chưa hiện trên màn hình. Trả về số ô đã điền. */
+export async function fillEmptyWorkSchedule(user: AppUser, entries: WorkScheduleEntry[]): Promise<number> {
+  assertAdmin(user)
+  if (!entries.length) return 0
+  if (shouldUseLanApi(user) || !supabase) {
+    return (await apiJson<{ saved: number }>('/work-schedule', { method: 'PUT', body: JSON.stringify({ entries, onlyEmpty: true }) }, { user })).saved
+  }
+  const { data, error } = await supabase.from('work_schedule_entries').upsert(entries.map((entry) => entryRow(user, entry)), { onConflict: 'employee_id,work_date', ignoreDuplicates: true }).select('employee_id')
+  if (error) throw readable(error)
+  return (data || []).length
 }
 
 export async function clearWorkScheduleDay(user: AppUser, employeeId: string, workDate: string): Promise<void> {

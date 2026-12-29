@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fetchEmployees, fetchWorkShifts } from '../lib/attendance'
+import { fetchEmployees, fetchShiftRegistrations, fetchWorkShifts } from '../lib/attendance'
 import { employeePositionLabel } from '../lib/access'
 import { useConfiguredBranches } from '../lib/branches'
 import { addLocalDateKeyDays, localDateKey, localDateKeyWeekday } from '../lib/dates'
 import { isCurrentStaff } from '../lib/employmentStatus'
 import { KITCHEN_PAYROLL_BRANCH, payrollBranchId } from '../lib/payroll'
 import {
-  branchShare, calculateDay, clearWorkScheduleDay, fetchBranchDailyRevenue, fetchScheduleWages, fetchWorkSchedule,
-  planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
+  branchShare, calculateDay, clearWorkScheduleDay, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchScheduleWages, fetchWorkSchedule,
+  planFromRegistrations, planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
   type DayPlan, type ScheduleWage, type WageGroup, type WorkScheduleEntry,
 } from '../lib/workSchedule'
 import { buildWorkScheduleWorkbook, planTone } from '../lib/workScheduleWorkbook'
@@ -88,7 +88,8 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     if (!employees) return
     let active = true
     setLoadedKey('')
-    const employeeIds = employees.filter((employee) => payrollBranchId(employee) === branchId).map((employee) => employee.id)
+    // Gồm cả người vừa thêm, để thấy lịch họ đã có ở chi nhánh khác và không xếp đè.
+    const employeeIds = employees.filter((employee) => payrollBranchId(employee) === branchId || added.includes(employee.id)).map((employee) => employee.id)
     // Chờ các ô đang lưu xong rồi mới đọc lại, để không hiện dữ liệu cũ.
     queue.current.then(() => fetchWorkSchedule(user, { branchId, employeeIds, from, to }))
       .then((rows) => {
@@ -98,7 +99,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       })
       .catch((reason) => { if (active) { setEntries({}); setError(errorText(reason, 'Không tải được lịch làm.')) } })
     return () => { active = false }
-  }, [employees, scopeKey, reload])
+  }, [employees, scopeKey, reload, added])
 
   useEffect(() => {
     if (view !== 'pay' || branchId === KITCHEN_PAYROLL_BRANCH.id) return
@@ -186,8 +187,26 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     }
     if (!copies.length) { setNotice('Không có ô nào để chép: tuần trước chưa có lịch, hoặc tuần này đã xếp hết.'); return }
     setEntries((current) => ({ ...current, ...Object.fromEntries(copies.map((entry) => [keyOf(entry.employeeId, entry.workDate), entry])) }))
-    enqueue(() => saveWorkSchedule(user, copies))
+    enqueue(async () => { if (await fillEmptyWorkSchedule(user, copies) < copies.length) setReload((value) => value + 1) })
     setNotice(`Đã chép ${copies.length} ô từ tuần trước. Ô đã xếp sẵn được giữ nguyên.`)
+  }
+
+  function importRegistrations() {
+    setNotice('')
+    enqueue(async () => {
+      const known = new Map((employees || []).map((employee) => [employee.id, employee.name]))
+      // Đọc mọi chi nhánh để ngày làm hai nơi vẫn đủ ca, rồi giữ những ngày có ca tại chi nhánh đang xem.
+      const registrations = (await fetchShiftRegistrations(user, { from: dates[0], to })).filter((item) => known.has(item.userId))
+      const here = (entry: WorkScheduleEntry) => entry.segments.some((segment) => segment.branchId === branchId)
+      const plan = planFromRegistrations(registrations)
+      const found = plan.entries.filter(here), conflicts = plan.conflicts.filter(here)
+      if (scopeRef.current !== scopeKey) return
+      const saved = await fillEmptyWorkSchedule(user, found)
+      if (scopeRef.current !== scopeKey) return
+      setReload((value) => value + 1)
+      const skipped = conflicts.length ? ` Chưa lấy ${conflicts.map((entry) => `${known.get(entry.employeeId)} ngày ${shortDate(entry.workDate)}`).join(', ')} vì đăng ký bị trùng giờ, hãy tự xếp.` : ''
+      setNotice(`${!found.length ? `Tháng ${period.slice(5)}/${period.slice(0, 4)} chưa có ca đăng ký nào đã duyệt tại ${branchName(branchId)}.` : saved ? `Đã lấy ${saved} ô từ lịch đăng ký ca. Ô đã xếp sẵn được giữ nguyên.` : 'Không có ô mới để lấy: các ngày có đăng ký đều đã xếp lịch.'}${skipped}`)
+    })
   }
 
   async function exportExcel() {
@@ -247,6 +266,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       </div>
       <p className="ws-hint">{brush === null ? 'Bấm vào một ô để nhập giờ, chia 2 ca, đổi chi nhánh hoặc ghi tăng ca. Muốn xếp nhanh, chọn một ca ở trên rồi bấm lần lượt vào các ô.' : brush === ERASE ? 'Bấm vào ô nào thì xóa lịch ô đó.' : 'Bấm vào ô nào thì điền ca đang chọn vào ô đó, thay cho lịch cũ của ô.'}</p>
       <div className="ws-bar ws-tools">
+        <button type="button" className="ws-button primary" disabled={loading || pending > 0} onClick={importRegistrations}>Lấy từ lịch đăng ký ca</button>
         <label>Chép từ tuần trước sang<select value={copyWeek} onChange={(event) => setCopyWeek(event.target.value)}><option value="">Chọn tuần…</option>{weeks.map((week) => <option key={week.monday} value={week.monday}>{shortDate(week.days[0])} - {shortDate(week.days[week.days.length - 1])}</option>)}</select></label>
         <button type="button" className="ws-button" disabled={!copyWeek || loading} onClick={copyPreviousWeek}>Chép vào ô trống</button>
         <label>Thêm người chi nhánh khác<select value="" onChange={(event) => { if (event.target.value) setAdded((current) => [...current, event.target.value]) }}><option value="">Chọn nhân viên…</option>{(employees || []).filter((employee) => isCurrentStaff(employee) && !people.some((person) => person.employee.id === employee.id)).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}{payrollBranchId(employee) ? ` - ${branchName(payrollBranchId(employee))}` : ''}</option>)}</select></label>
