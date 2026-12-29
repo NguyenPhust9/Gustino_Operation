@@ -1,5 +1,5 @@
 // Admin lập đơn cho các chi nhánh bằng AdminOrderForm ngay trong mục quản trị (29/12/2026),
-// không dùng trang lập phiếu của chi nhánh và không đổi trạng thái/xóa đơn. Danh sách đơn:
+// không dùng trang lập phiếu của chi nhánh. Admin chỉ hủy được đơn của chính mình, không xóa đơn. Danh sách đơn:
 // có bộ lọc (chi nhánh + khoảng ngày dùng chung của trang Quản trị, thêm tab trạng thái)
 // và xuất được Excel. Kịch bản này khóa lại hợp đồng đó ở mức mã nguồn.
 import assert from 'node:assert/strict'

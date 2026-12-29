@@ -35,8 +35,14 @@ try {
     { requestedDeliveryDate: '2027-01-02', requestedDeliveryPeriod: 'noon', branchId: 'y', lines: [item('C', 7)] },
   ])
   await createSupplyRequests({ ...cloudUser, role: 'shift_leader', branchId: 'z' }, [item('A', 2)], delivery)
-  globalThis.fetch = realFetch
   assert.equal(sent.length, 2)
+  // Cancelling never touches items the kitchen has already sent.
+  let cancelUrl = ''
+  globalThis.fetch = async (url, init) => { cancelUrl = `${init.method} ${decodeURIComponent(String(url))} ${init.body}`; return new Response('[{"id":"1"}]', { status: 200, headers: { 'Content-Type': 'application/json' } }) }
+  const { cancelSupplyRequests } = await vite.ssrLoadModule('/src/lib/supplyRequests.ts')
+  assert.equal(await cancelSupplyRequests(cloudUser, ['1', '2']), 1)
+  assert.match(cancelUrl, /^PATCH .*id=in\.\(1,2\).*status=in\.\(pending,acknowledged\).*"status":"cancelled"/)
+  globalThis.fetch = realFetch
   assert.deepEqual(sent[0][1].map((row) => [row.branch_id, row.product_name, row.quantity, row.requested_delivery_date, row.requested_delivery_period].join()),
     ['x,A,2,2026-12-31,morning', 'x,B,1,2026-12-31,morning', 'y,C,7,2027-01-02,noon'])
   assert.deepEqual(sent[1][1].map((row) => `${row.branch_id}:${row.requested_by}`), ['z:u1'], 'Shift leaders still order for their own branch')
@@ -107,6 +113,22 @@ try {
   assert.equal(await page.getByText('Đơn ca trưởng').count(), 0, 'Orders placed by others are not shown')
   assert.equal(await row.nth(0).locator('.order-entry-product input').inputValue(), '', 'Form is empty again after sending')
   await page.screenshot({ path: join(out, '3-sent.png'), fullPage: true })
+
+  // Cancel one own order; the other order and the shift leader's order stay.
+  await own.filter({ hasText: 'Hạt dẻ QA' }).getByRole('button', { name: 'Hủy đơn' }).click()
+  await page.getByText('Đã hủy đơn của Gold Coast').waitFor()
+  assert.match(dialogs.at(-1), /Hạt dẻ QA: 5 kg[\s\S]*Túi giấy QA: 2 kg/)
+  assert.deepEqual((await saved()).map((item) => item.split(',').at(-1)), ['cancelled', 'cancelled', 'pending'])
+  assert.equal((await orders()).find((item) => item.productName === 'Đơn ca trưởng').status, 'pending')
+  await own.filter({ hasText: 'Hạt dẻ QA' }).getByText('Đã hủy').first().waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Hủy đơn' }).count(), 1, 'No cancel button on a cancelled order')
+  await page.screenshot({ path: join(out, '4-cancelled.png'), fullPage: true })
+  // Once the kitchen has sent the order it can no longer be cancelled.
+  const water = (await orders()).find((item) => item.productName === 'Nước QA')
+  await fetch(`${api}/api/supply-requests/${water.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${admin.authToken}` }, body: JSON.stringify({ status: 'fulfilled' }) })
+  await page.reload()
+  await own.filter({ hasText: 'Nước QA' }).getByText('Hoàn thành').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Hủy đơn' }).count(), 0)
 
   // Same order for everyone: copy, then change one branch only.
   const count = await form.locator('.admin-order-branches button').count()

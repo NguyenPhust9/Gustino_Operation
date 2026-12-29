@@ -19054,3 +19054,5 @@ body { background: #f7f8f5; font-size: 14px; }
 .admin-own-orders ul { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
 .admin-own-orders li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
 .admin-own-orders .supply-status-badge { flex: none; font-size: 12px; }
+.admin-order-cancel { display: block; min-height: 40px; margin: 12px 0 0 auto; padding: 0 16px; border: 1px solid #efc3ce; border-radius: 10px; background: #fff; color: #b51f42; font-size: 14px; font-weight: 700; }
+.admin-order-cancel:disabled { opacity: .6; }

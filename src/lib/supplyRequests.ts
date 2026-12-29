@@ -228,6 +228,27 @@ export async function updateSupplyRequestsStatus(
   if (error) throw new Error(error.message)
 }
 
+export function canCancelSupplyRequest(request: Pick<SupplyRequest, 'status'>) {
+  return request.status === 'pending' || request.status === 'acknowledged'
+}
+
+/** Hủy các món bếp chưa gửi. Trả về số món hủy được: món bếp vừa gửi xong thì giữ nguyên. */
+export async function cancelSupplyRequests(user: AppUser, requestIds: string[]): Promise<number> {
+  if (!requestIds.length) return 0
+  if (shouldUseLanApi(user)) {
+    for (const id of requestIds) await updateSupplyRequestStatus(user, id, 'cancelled')
+    return requestIds.length
+  }
+  const { data, error } = await supabase!
+    .from('supply_requests')
+    .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+    .in('id', requestIds)
+    .in('status', ['pending', 'acknowledged'])
+    .select('id')
+  if (error) throw new Error(error.message)
+  return (data || []).length
+}
+
 export interface SupplyOrder {
   key: string
   branchId: string

@@ -63,7 +63,7 @@ import { fetchSalesReceiptsRange, type SalesReceipt } from '../lib/salesReceipts
 import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { emailToUsername, validateUsername } from '../lib/authIdentity'
 import { AdminOrderForm } from '../components/AdminOrderForm'
-import { fetchSupplyRequests, groupSupplyOrders, formatSupplyRequestDelivery, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
+import { canCancelSupplyRequest, cancelSupplyRequests, fetchSupplyRequests, groupSupplyOrders, formatSupplyRequestDelivery, type SupplyOrder, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
 import { fetchActiveUsers } from '../lib/activeUsers'
 import { AttendanceAdjustmentArchive } from '../components/AttendanceAdjustmentArchive'
 import { AttendancePage } from './AttendancePage'
@@ -482,6 +482,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   const [employeeCrmSaving, setEmployeeCrmSaving] = useState(false)
   const [temporaryCredential, setTemporaryCredential] = useState<{ username: string; password: string } | null>(null)
   const [orderFormKey, setOrderFormKey] = useState(0)
+  const [cancellingOrder, setCancellingOrder] = useState('')
   const [supplyStatusFilter, setSupplyStatusFilter] = useState<'all' | SupplyRequestStatus>('all')
   const [inventoryDetailBranchId, setInventoryDetailBranchId] = useState('')
   // Màn Quản trị › Kho: trước đây đổ THẲNG mọi SKU, mọi ca và mọi phiếu trong kỳ
@@ -1678,6 +1679,25 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   // Trang Đơn hàng của admin chỉ hiện đơn do chính admin gửi, không theo bộ lọc ngày/chi nhánh.
   const ownSupplyOrders = groupSupplyOrders(supplyRequests.filter((req) => req.requestedBy === user.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20)
+  async function cancelOwnOrder(order: SupplyOrder) {
+    const items = order.items.filter(canCancelSupplyRequest)
+    if (cancellingOrder || !items.length) return
+    const name = branchName(order.branchId) || order.branchId
+    const accepted = items.some((item) => item.status === 'acknowledged')
+    if (!window.confirm(`Hủy đơn của ${name}?\n${items.map((item) => `• ${item.productName}: ${formatNumber(item.quantity)} ${item.unit}`).join('\n')}${accepted ? '\nBếp đã nhận đơn này, hãy báo bếp biết.' : ''}`)) return
+    setCancellingOrder(order.key)
+    try {
+      const cancelled = await cancelSupplyRequests(user, items.map((item) => item.id))
+      setFeedback(cancelled === items.length
+        ? `Đã hủy đơn của ${name}.`
+        : `Hủy được ${cancelled}/${items.length} món của ${name}. Món còn lại bếp đã gửi hoặc đã đổi trạng thái.`)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể hủy đơn đặt hàng.')
+    } finally {
+      setCancellingOrder('')
+      void refresh(false)
+    }
+  }
   const filteredSupplyRequests = rangeSupplyRequests.filter((req) =>
     supplyStatusFilter === 'all' || req.status === supplyStatusFilter)
   // Gom theo chính branchId có trong dữ liệu (không lấy từ danh sách chi nhánh) để đơn của
@@ -3578,6 +3598,11 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                         </li>
                       ))}
                     </ul>
+                    {order.items.some(canCancelSupplyRequest) && (
+                      <button type="button" className="admin-order-cancel" disabled={Boolean(cancellingOrder)} onClick={() => void cancelOwnOrder(order)}>
+                        {cancellingOrder === order.key ? 'Đang hủy…' : 'Hủy đơn'}
+                      </button>
+                    )}
                   </article>
                 ))}
                 {!ownSupplyOrders.length && <p className="empty-copy">Bạn chưa gửi đơn nào.</p>}
