@@ -910,6 +910,30 @@ async function handleApi(request, response, url) {
     return json(response, 200, { ok: true })
   }
 
+  // Lịch làm do admin xếp: kho riêng, không liên quan đăng ký ca/chấm công/lương.
+  if (url.pathname === '/api/work-schedule' || url.pathname === '/api/work-schedule/wages') {
+    const user = actor(request)
+    if (!user.authenticated || user.role !== 'admin') return json(response, 403, { error: 'Chỉ Admin hệ thống được xếp lịch làm.' })
+    const wages = url.pathname.endsWith('/wages')
+    const field = wages ? 'workScheduleWages' : 'workScheduleEntries'
+    const keyOf = (item) => wages ? `${item.scope}|${item.period}` : `${item.employeeId}|${item.workDate}`
+    store[field] ||= []
+    if (request.method === 'GET') {
+      const from = url.searchParams.get('from') || '', to = url.searchParams.get('to') || '9999'
+      return json(response, 200, wages ? store[field] : store[field].filter((item) => item.workDate >= from && item.workDate <= to))
+    }
+    const input = await body(request)
+    if (request.method === 'PUT') {
+      const items = (wages ? input.wages : input.entries) || []
+      const keys = new Set(items.map(keyOf))
+      store[field] = [...store[field].filter((item) => !keys.has(keyOf(item))), ...items]
+    } else if (request.method === 'DELETE' && !wages) {
+      store[field] = store[field].filter((item) => keyOf(item) !== keyOf(input))
+    } else return json(response, 405, { error: 'Không hỗ trợ.' })
+    await persist()
+    return json(response, 200, { ok: true })
+  }
+
   if (url.pathname === '/api/sales-receipts' && request.method === 'GET') {
     const user = actor(request)
     if (!user.id) return json(response, 401, { error: 'Chua dang nhap.' })

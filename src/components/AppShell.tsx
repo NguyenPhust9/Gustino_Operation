@@ -48,6 +48,7 @@ export type Page =
   | 'manager-inventory'
   | 'manager-attendance'
   | 'manager-payroll'
+  | 'work-schedule'
   | 'manager-requests'
   | 'admin-accounts'
   | 'control'
@@ -85,6 +86,7 @@ const ADMIN_NAV: NavItem[] = [
   { id: 'management', section: 'accounts', label: 'Nhân sự', icon: <IconUsers />, canShow: (user) => canUseAdmin(user.role) },
   { id: 'management', section: 'attendance', label: 'Chấm công', icon: <IconClock />, canShow: (user) => canUseAdmin(user.role) },
   { id: 'attendance', label: 'Lịch đăng ký ca', icon: <IconClock />, canShow: (user) => canUseAdmin(user.role) },
+  { id: 'work-schedule', label: 'Xếp lịch làm', icon: <IconClipboard />, canShow: (user) => user.role === 'admin' },
   { id: 'management', section: 'commission', label: 'Thi đua nhân viên', icon: <IconChart />, canShow: (user) => canUseAdmin(user.role) },
   { id: 'report-archive', label: 'Báo cáo', icon: <IconReport />, canShow: (user) => canUseAdmin(user.role) },
   { id: 'manager-payroll', label: 'Phiếu lương', icon: <IconPayroll />, canShow: (user) => canUseAdmin(user.role) },
@@ -214,6 +216,7 @@ const EN_NAV_LABELS: Partial<Record<Page, { label: string; shortLabel?: string }
   'manager-inventory': { label: 'Inventory' },
   attendance: { label: 'Schedule', shortLabel: 'Schedule' },
   'manager-attendance': { label: 'Timesheets', shortLabel: 'Time' },
+  'work-schedule': { label: 'Work schedule', shortLabel: 'Roster' },
   'manager-payroll': { label: 'Payslips', shortLabel: 'Payslips' },
   'report-archive': { label: 'Report archive', shortLabel: 'Reports' },
   'manager-requests': { label: 'Orders', shortLabel: 'Orders' },

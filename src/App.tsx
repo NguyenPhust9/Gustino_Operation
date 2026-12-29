@@ -42,6 +42,7 @@ const ControlCenterPage = lazyWithReload(() => import('./pages/ControlCenterPage
 const MyTimesheetPage = lazyWithReload(() => import('./pages/MyTimesheetPage').then((module) => ({ default: module.MyTimesheetPage })))
 const PayrollPage = lazyWithReload(() => import('./pages/PayrollPage').then((module) => ({ default: module.PayrollPage })))
 const LeftEmployeePage = lazyWithReload(() => import('./pages/LeftEmployeePage').then((module) => ({ default: module.LeftEmployeePage })))
+const WorkSchedulePage = lazyWithReload(() => import('./pages/WorkSchedulePage').then((module) => ({ default: module.WorkSchedulePage })))
 const MyPayslipsPage = lazyWithReload(() => import('./pages/MyPayslipsPage').then((module) => ({ default: module.MyPayslipsPage })))
 const MessagesPage = lazyWithReload(() => import('./pages/MessagesPage').then((module) => ({ default: module.MessagesPage })))
 const GustinoAnalystPage = lazyWithReload(() => import('./pages/GustinoAnalystPage').then((module) => ({ default: module.GustinoAnalystPage })))
@@ -595,6 +596,7 @@ function App() {
         {page === 'manager-inventory' && canUseManagement(user.role) && <ManagementPage user={user} initialSection="inventory" focused onNavigate={navigate} />}
         {page === 'manager-attendance' && canUseAdmin(user.role) && <ManagementPage user={user} initialSection="attendance" focused onNavigate={navigate} />}
         {page === 'manager-payroll' && user.role === 'admin' && <PayrollPage user={user} />}
+        {page === 'work-schedule' && user.role === 'admin' && <WorkSchedulePage user={user} />}
         {page === 'manager-requests' && canUseAdmin(user.role) && <ManagementPage user={user} initialSection="requests" focused onNavigate={navigate} />}
         {page === 'admin-accounts' && canUseAdmin(user.role) && <ManagementPage user={user} initialSection="accounts" focused onNavigate={navigate} />}
         {page === 'control' && canUseAdmin(user.role) && <ControlCenterPage user={user} />}
@@ -670,6 +672,7 @@ function pageFromHash(): Page {
     'manager-inventory',
     'manager-attendance',
     'manager-payroll',
+    'work-schedule',
     'manager-requests',
     'admin-accounts',
     'control',
@@ -732,6 +735,7 @@ function canAccessPage(user: AppUser, page: Page) {
   if (page === 'management') return canOpenAdminConsole(user.role)
   if (page === 'manager-attendance') return canUseAdmin(user.role)
   if (page === 'manager-payroll') return canUseAdmin(user.role)
+  if (page === 'work-schedule') return user.role === 'admin'
   if (page === 'manager-requests') return canUseAdmin(user.role)
   if (['manager-revenue', 'manager-business', 'manager-inventory'].includes(page)) return user.role === 'manager'
   if (page === 'admin-accounts') return canUseAdmin(user.role)

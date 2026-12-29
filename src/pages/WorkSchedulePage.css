@@ -1,0 +1,85 @@
+/* Trang Xếp lịch làm của admin. Mọi selector nằm trong .work-schedule để không ảnh hưởng trang khác. */
+.work-schedule { --ws-green: #3a8400; --ws-line: #dfe5dd; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px 20px 24px; color: #14201a; font-size: 14px; }
+.work-schedule h1 { margin: 0; color: #14201a; font-size: 24px; font-weight: 800; }
+.work-schedule p { margin: 0; }
+.work-schedule .ws-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 16px; }
+.work-schedule .ws-head p, .work-schedule .ws-hint { color: #5f6b63; font-size: 13px; }
+.work-schedule .ws-status { color: #2c6500; font-weight: 700; }
+.work-schedule label { display: grid; gap: 5px; min-width: 0; color: #14201a; font-size: 13px; font-weight: 600; }
+.work-schedule :is(select, input) { width: 100%; min-width: 0; min-height: 42px; margin: 0; padding: 0 10px; border: 1px solid #d5dcd3; border-radius: 9px; background-color: #fff; color: #14201a; font-size: 14px; font-weight: 600; }
+.work-schedule input::placeholder { color: #7b867e; font-weight: 400; }
+.work-schedule :is(button, select, input):focus-visible { outline: 2px solid var(--ws-green); outline-offset: 1px; }
+.work-schedule .ws-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; }
+.work-schedule .ws-bar > label { width: 230px; }
+.work-schedule .ws-month { display: flex; align-items: end; gap: 6px; }
+.work-schedule .ws-month label { width: 170px; }
+.work-schedule .ws-month button { width: 42px; height: 42px; padding: 0; border: 1px solid #d5dcd3; border-radius: 9px; background: #fff; color: #14201a; font-size: 22px; }
+.work-schedule .ws-tabs { display: flex; padding: 3px; border-radius: 10px; background: #e9efe5; }
+.work-schedule .ws-tabs button { min-height: 38px; padding: 0 16px; border: 0; border-radius: 8px; background: none; color: #14201a; font-size: 14px; font-weight: 600; }
+.work-schedule .ws-tabs button[aria-pressed="true"] { background: #fff; color: #2c6500; font-weight: 700; box-shadow: 0 1px 3px rgba(20, 40, 20, .15); }
+.work-schedule .ws-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.work-schedule .ws-button { min-height: 42px; padding: 0 16px; border: 1px solid #cfd6cd; border-radius: 10px; background: #fff; color: #14201a; font-size: 14px; font-weight: 700; }
+.work-schedule .ws-button.primary { border-color: var(--ws-green); background: var(--ws-green); color: #fff; }
+.work-schedule .ws-button.danger { margin-right: auto; border-color: #f0c4bf; color: #b42318; }
+.work-schedule .ws-button:disabled { opacity: .55; }
+.work-schedule .ws-message { padding: 10px 14px; border: 1px solid #bfe0aa; border-radius: 10px; background: #eef8e7; color: #2c6500; font-weight: 600; }
+.work-schedule .ws-message.error { border-color: #f0c4bf; background: #fdf0ee; color: #b42318; }
+.work-schedule .ws-message.warn { border-color: #f3d79b; background: #fff8e8; color: #7a4a00; }
+.work-schedule .ws-message button, .work-schedule .ws-link { padding: 4px 0; border: 0; background: none; color: #2c6500; font-size: 14px; font-weight: 700; text-decoration: underline; }
+.work-schedule .ws-brushes { display: flex; flex-wrap: wrap; gap: 8px; }
+.work-schedule .ws-brushes button { min-height: 38px; padding: 0 12px; border: 1px solid #cfd6cd; border-radius: 9px; background: #fff; color: #14201a; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.work-schedule .ws-brushes button.morning { background: #fff3a6; }
+.work-schedule .ws-brushes button.afternoon { background: #cfe3f5; }
+.work-schedule .ws-brushes button.off { background: #fbd5d1; }
+.work-schedule .ws-brushes button[aria-pressed="true"] { border-color: #14201a; box-shadow: inset 0 0 0 2px #14201a; }
+.work-schedule .ws-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.work-schedule .ws-summary > div { display: grid; align-content: start; gap: 2px; padding: 12px 16px; border: 1px solid var(--ws-line); border-radius: 12px; background: #fff; }
+.work-schedule .ws-summary span, .work-schedule .ws-summary small { color: #5f6b63; font-size: 13px; }
+.work-schedule .ws-summary strong { font-size: 20px; overflow-wrap: anywhere; }
+
+.work-schedule .ws-scroll { max-height: 72vh; overflow: auto; border: 1px solid var(--ws-line); border-radius: 12px; background: #fff; }
+.work-schedule table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+.work-schedule :is(th, td) { height: 44px; padding: 4px 8px; border: 0; border-right: 1px solid var(--ws-line); border-bottom: 1px solid var(--ws-line); background: #fff; color: #14201a; font-size: 13px; font-weight: 500; text-align: center; text-transform: none; letter-spacing: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.work-schedule thead th { position: sticky; z-index: 2; top: 0; background: #e4f2dc; font-weight: 700; }
+.work-schedule thead th span { display: block; font-size: 12px; font-weight: 500; }
+.work-schedule thead th.weekend { background: #f8ebc4; }
+.work-schedule thead th.today { background: var(--ws-green); color: #fff; }
+.work-schedule .ws-name { position: sticky; z-index: 1; left: 0; width: 190px; min-width: 190px; max-width: 190px; text-align: left; white-space: normal; }
+.work-schedule thead .ws-name { z-index: 3; }
+.work-schedule .ws-name strong { display: block; font-size: 13px; line-height: 1.3; }
+.work-schedule .ws-name small, .work-schedule td small { display: block; color: #5f6b63; font-size: 12px; font-weight: 500; }
+.work-schedule tfoot :is(th, td) { height: 36px; background: #f5f8f3; font-weight: 700; }
+.work-schedule td.num { padding: 4px 12px; font-weight: 700; text-align: right; }
+.work-schedule td.muted { color: #5f6b63; }
+.work-schedule td.ws-cell { padding: 0; }
+.work-schedule .ws-cell button { display: grid; width: 100%; min-width: 92px; min-height: 46px; height: 100%; align-content: center; justify-items: center; padding: 3px 6px; border: 0; border-radius: 0; background: transparent; color: #14201a; font-size: 13px; font-weight: 600; line-height: 1.35; }
+.work-schedule .ws-cell button:hover { box-shadow: inset 0 0 0 2px var(--ws-green); }
+.work-schedule .ws-cell button.morning { background: #fff3a6; }
+.work-schedule .ws-cell button.afternoon { background: #cfe3f5; }
+.work-schedule .ws-cell button.off { background: #fbd5d1; color: #8f1d14; }
+.work-schedule .ws-cell em { display: block; max-width: 130px; overflow: hidden; font-size: 12px; font-style: normal; font-weight: 700; text-overflow: ellipsis; }
+.work-schedule .ws-empty { padding: 32px 16px; color: #5f6b63; text-align: center; }
+
+.work-schedule .ws-dialog { width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 20px; border: 0; border-radius: 16px; background: #fff; color: #14201a; overflow: auto; }
+.work-schedule .ws-dialog.wide { width: min(640px, calc(100vw - 24px)); }
+.work-schedule .ws-dialog::backdrop { background: rgba(15, 25, 18, .5); }
+.work-schedule .ws-dialog form { display: grid; gap: 14px; }
+.work-schedule .ws-dialog h2 { margin: 0 0 -10px; color: #14201a; font-size: 20px; font-weight: 800; }
+.work-schedule .ws-dialog h3 { margin: 4px 0 -4px; color: #14201a; font-size: 15px; font-weight: 800; }
+.work-schedule .ws-dialog fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 10px 14px 14px; border: 1px solid var(--ws-line); border-radius: 12px; }
+.work-schedule .ws-dialog legend { padding: 0 6px; font-weight: 700; }
+.work-schedule .ws-dialog .ws-segment { grid-template-columns: 1fr 1fr; align-items: end; }
+.work-schedule .ws-segment > select, .work-schedule .ws-segment-branch, .work-schedule .ws-segment > .ws-link { grid-column: 1 / -1; }
+.work-schedule .ws-dialog .ws-link { justify-self: start; }
+.work-schedule .ws-hours { color: #2c6500; font-weight: 700; }
+.work-schedule .ws-wage-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.work-schedule .ws-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+@media (max-width: 720px) {
+  .work-schedule { padding: 12px; }
+  .work-schedule .ws-bar > label { width: 100%; }
+  .work-schedule .ws-month, .work-schedule .ws-month label, .work-schedule .ws-tabs, .work-schedule .ws-actions { width: 100%; }
+  .work-schedule .ws-tabs button, .work-schedule .ws-actions button { flex: 1; }
+  .work-schedule .ws-summary, .work-schedule .ws-wage-fields { grid-template-columns: minmax(0, 1fr); }
+  .work-schedule .ws-name { width: 128px; min-width: 128px; max-width: 128px; }
+}

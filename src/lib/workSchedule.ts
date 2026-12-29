@@ -1,0 +1,207 @@
+// Lịch làm do admin xếp. Đây là KẾ HOẠCH: không ghi sang đăng ký ca, chấm công hay phiếu lương.
+import { apiJson } from './core'
+import { shouldUseLanApi, supabase } from './supabase'
+import type { AppUser, EmployeeProfile } from '../types'
+
+export interface ScheduleSegment { start: string; end: string; branchId: string }
+export interface DayPlan { status: 'work' | 'OFF'; segments: ScheduleSegment[]; extraHours: number; note: string }
+export interface WorkScheduleEntry extends DayPlan { employeeId: string; workDate: string }
+
+export type WageGroup = 'leader' | 'full_time' | 'part_time'
+export const WAGE_GROUP_LABELS: Record<WageGroup, string> = { leader: 'Ca trưởng / Ca phó', full_time: 'Full-time', part_time: 'Part-time' }
+export interface ScheduleWage {
+  scope: string
+  period: string
+  monthlySalary: number | null
+  standardDays: number | null
+  hourlyRate: number | null
+  overtimeMultiplier: number
+}
+
+export const STANDARD_DAY_HOURS = 8
+
+export function wageGroup(employee: Pick<EmployeeProfile, 'role' | 'employmentType'>): WageGroup | null {
+  if (employee.employmentType === 'leader' || employee.role === 'shift_leader') return 'leader'
+  return employee.employmentType === 'full_time' || employee.employmentType === 'part_time' ? employee.employmentType : null
+}
+
+const toMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+
+/** Ca kết thúc sau nửa đêm (18:00 - 06:00) được tính sang ngày hôm sau. */
+export function segmentHours(segment: Pick<ScheduleSegment, 'start' | 'end'>) {
+  return ((toMinutes(segment.end) - toMinutes(segment.start) + 1440) % 1440) / 60
+}
+
+export function planHours(plan: Pick<DayPlan, 'segments'>) {
+  return plan.segments.reduce((sum, segment) => sum + segmentHours(segment), 0)
+}
+
+export function validatePlan(plan: DayPlan): string {
+  if (plan.status !== 'work') return ''
+  if (!plan.segments.length) return 'Hãy nhập ít nhất một ca.'
+  if (plan.segments.length > 4) return 'Mỗi ngày tối đa 4 ca.'
+  const ranges = plan.segments.map((segment) => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(segment.start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(segment.end)) return null
+    const start = toMinutes(segment.start)
+    return { start, end: start + segmentHours(segment) * 60 }
+  })
+  if (ranges.some((range) => !range)) return 'Hãy nhập đủ giờ vào và giờ ra.'
+  if (ranges.some((range) => range!.start === range!.end)) return 'Giờ vào và giờ ra không được trùng nhau.'
+  if (plan.segments.some((segment) => !segment.branchId)) return 'Hãy chọn chi nhánh cho từng ca.'
+  const sorted = (ranges as Array<{ start: number; end: number }>).sort((a, b) => a.start - b.start)
+  if (sorted.some((range, index) => index > 0 && range.start < sorted[index - 1].end)) return 'Các ca trong ngày đang bị trùng giờ.'
+  if (sorted[sorted.length - 1].end > sorted[0].start + 1440) return 'Các ca trong ngày đang bị trùng giờ.'
+  if (!(plan.extraHours >= 0 && plan.extraHours <= 24)) return 'Giờ tăng ca thêm phải từ 0 đến 24.'
+  return ''
+}
+
+/** Mức lương đang áp dụng: mức riêng của nhân viên trước, rồi tới mức chung của nhóm. */
+export function resolveWage(wages: ScheduleWage[], employeeId: string, group: WageGroup | null, period: string) {
+  const latest = (scope: string) => wages
+    .filter((wage) => wage.scope === scope && wage.period <= period)
+    .sort((a, b) => b.period.localeCompare(a.period))[0]
+  const usable = (wage?: ScheduleWage) => Boolean(wage && (group === 'part_time' ? wage.hourlyRate : wage.monthlySalary && wage.standardDays))
+  if (!group) return null
+  const own = latest(employeeId)
+  if (usable(own)) return { wage: own, personal: true }
+  const shared = latest(group)
+  return usable(shared) ? { wage: shared, personal: false } : null
+}
+
+export interface DayResult { days: number; hours: number; overtime: number; pay: number | null }
+
+/**
+ * Ca trưởng / Full-time: có đi làm là 1 công; phần quá 8 giờ trong lịch là tăng ca, cộng giờ tăng ca nhập thêm.
+ * Part-time: mọi giờ đều trả theo giờ, không tách tăng ca.
+ */
+export function calculateDay(plan: DayPlan | undefined, group: WageGroup | null, wage: ScheduleWage | null): DayResult {
+  if (!plan || plan.status !== 'work') return { days: 0, hours: 0, overtime: 0, pay: 0 }
+  const planned = planHours(plan)
+  const hours = planned + plan.extraHours
+  if (group === 'part_time') return { days: 1, hours, overtime: 0, pay: wage?.hourlyRate ? hours * wage.hourlyRate : null }
+  const overtime = Math.max(0, planned - STANDARD_DAY_HOURS) + plan.extraHours
+  if (!group || !wage?.monthlySalary || !wage.standardDays) return { days: 1, hours, overtime, pay: null }
+  const daily = wage.monthlySalary / wage.standardDays
+  return { days: 1, hours, overtime, pay: daily + overtime * (daily / STANDARD_DAY_HOURS) * wage.overtimeMultiplier }
+}
+
+/** Phần của một ngày thuộc về chi nhánh đang xem, chia theo số giờ xếp tại từng nơi. */
+export function branchShare(plan: DayPlan | undefined, branchId: string) {
+  if (!plan || plan.status !== 'work') return 0
+  const total = planHours(plan)
+  return total ? plan.segments.filter((segment) => segment.branchId === branchId).reduce((sum, segment) => sum + segmentHours(segment), 0) / total : 0
+}
+
+function assertAdmin(user: AppUser) {
+  if (user.role !== 'admin') throw new Error('Chỉ Admin hệ thống được xếp lịch làm.')
+}
+
+function readable(error: { code?: string; message?: string }) {
+  if (error.code === '42P01' || error.code === 'PGRST205') return new Error('Máy chủ chưa có bảng xếp lịch làm. Hãy cập nhật database trước khi dùng trang này.')
+  return new Error(error.message || 'Không thể xử lý lịch làm.')
+}
+
+const PAGE_SIZE = 1000
+async function readAll(build: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: any }>) {
+  const rows: any[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await build(from, from + PAGE_SIZE - 1)
+    if (error) throw readable(error)
+    rows.push(...(data || []))
+    if ((data || []).length < PAGE_SIZE) return rows
+  }
+}
+
+const ENTRY_COLUMNS = 'employee_id, work_date, status, segments, extra_hours, note'
+const mapEntry = (row: any): WorkScheduleEntry => ({
+  employeeId: row.employee_id, workDate: row.work_date, status: row.status,
+  segments: row.segments || [], extraHours: Number(row.extra_hours || 0), note: row.note || '',
+})
+
+/** Lịch của nhân viên thuộc chi nhánh, cùng những người nơi khác có ca tại chi nhánh này. */
+export async function fetchWorkSchedule(user: AppUser, filters: { branchId: string; employeeIds: string[]; from: string; to: string }): Promise<WorkScheduleEntry[]> {
+  assertAdmin(user)
+  if (shouldUseLanApi(user) || !supabase) {
+    const all = await apiJson<WorkScheduleEntry[]>(`/work-schedule?from=${filters.from}&to=${filters.to}`, {}, { user })
+    const ids = new Set([...filters.employeeIds, ...all.filter((entry) => entry.segments.some((segment) => segment.branchId === filters.branchId)).map((entry) => entry.employeeId)])
+    return all.filter((entry) => ids.has(entry.employeeId))
+  }
+  const client = supabase
+  const visitors = await readAll((from, to) => client.from('work_schedule_entries').select('employee_id')
+    .gte('work_date', filters.from).lte('work_date', filters.to)
+    .contains('segments', JSON.stringify([{ branchId: filters.branchId }]))
+    .order('employee_id').order('work_date').range(from, to))
+  const ids = [...new Set([...filters.employeeIds, ...visitors.map((row) => row.employee_id as string)])]
+  if (!ids.length) return []
+  return (await readAll((from, to) => client.from('work_schedule_entries').select(ENTRY_COLUMNS)
+    .in('employee_id', ids).gte('work_date', filters.from).lte('work_date', filters.to)
+    .order('employee_id').order('work_date').range(from, to))).map(mapEntry)
+}
+
+export async function saveWorkSchedule(user: AppUser, entries: WorkScheduleEntry[]): Promise<void> {
+  assertAdmin(user)
+  if (!entries.length) return
+  const invalid = entries.map(validatePlan).find(Boolean)
+  if (invalid) throw new Error(invalid)
+  if (shouldUseLanApi(user) || !supabase) {
+    await apiJson('/work-schedule', { method: 'PUT', body: JSON.stringify({ entries }) }, { user })
+    return
+  }
+  const { error } = await supabase.from('work_schedule_entries').upsert(entries.map((entry) => ({
+    employee_id: entry.employeeId, work_date: entry.workDate, status: entry.status, segments: entry.segments,
+    extra_hours: entry.extraHours, note: entry.note, updated_by: user.id, updated_at: new Date().toISOString(),
+  })), { onConflict: 'employee_id,work_date' })
+  if (error) throw readable(error)
+}
+
+export async function clearWorkScheduleDay(user: AppUser, employeeId: string, workDate: string): Promise<void> {
+  assertAdmin(user)
+  if (shouldUseLanApi(user) || !supabase) {
+    await apiJson('/work-schedule', { method: 'DELETE', body: JSON.stringify({ employeeId, workDate }) }, { user })
+    return
+  }
+  const { error } = await supabase.from('work_schedule_entries').delete().eq('employee_id', employeeId).eq('work_date', workDate)
+  if (error) throw readable(error)
+}
+
+export async function fetchScheduleWages(user: AppUser): Promise<ScheduleWage[]> {
+  assertAdmin(user)
+  if (shouldUseLanApi(user) || !supabase) return apiJson<ScheduleWage[]>('/work-schedule/wages', {}, { user })
+  const client = supabase
+  const number = (value: unknown) => value === null || value === undefined ? null : Number(value)
+  return (await readAll((from, to) => client.from('work_schedule_wages')
+    .select('scope, period, monthly_salary, standard_days, hourly_rate, overtime_multiplier').order('scope').order('period').range(from, to)))
+    .map((row) => ({ scope: row.scope, period: row.period, monthlySalary: number(row.monthly_salary), standardDays: number(row.standard_days), hourlyRate: number(row.hourly_rate), overtimeMultiplier: Number(row.overtime_multiplier) }))
+}
+
+export async function saveScheduleWages(user: AppUser, wages: ScheduleWage[]): Promise<void> {
+  assertAdmin(user)
+  if (!wages.length) return
+  if (shouldUseLanApi(user) || !supabase) {
+    await apiJson('/work-schedule/wages', { method: 'PUT', body: JSON.stringify({ wages }) }, { user })
+    return
+  }
+  const { error } = await supabase.from('work_schedule_wages').upsert(wages.map((wage) => ({
+    scope: wage.scope, period: wage.period, monthly_salary: wage.monthlySalary, standard_days: wage.standardDays,
+    hourly_rate: wage.hourlyRate, overtime_multiplier: wage.overtimeMultiplier, updated_by: user.id, updated_at: new Date().toISOString(),
+  })), { onConflict: 'scope,period' })
+  if (error) throw readable(error)
+}
+
+/** Doanh thu POS sau giảm giá theo ngày. Chỉ đọc hai cột cần dùng, không tải chi tiết hóa đơn. */
+export async function fetchBranchDailyRevenue(user: AppUser, branchId: string, from: string, to: string): Promise<Record<string, number>> {
+  assertAdmin(user)
+  let rows: Array<{ date: string; amount: number }>
+  if (shouldUseLanApi(user) || !supabase) {
+    rows = (await apiJson<any[]>(`/sales-receipts/range?branchIds=${encodeURIComponent(branchId)}&from=${from}&to=${to}`, {}, { user }))
+      .map((row) => ({ date: row.businessDate, amount: Number(row.totalAmount || 0) }))
+  } else {
+    const client = supabase
+    rows = (await readAll((start, end) => client.from('sales_receipts').select('business_date, total_amount').eq('branch_id', branchId)
+      .gte('business_date', from).lte('business_date', to).order('business_date').order('id').range(start, end)))
+      .map((row) => ({ date: row.business_date, amount: Number(row.total_amount || 0) }))
+  }
+  const totals: Record<string, number> = {}
+  for (const row of rows) totals[row.date] = (totals[row.date] || 0) + row.amount
+  return totals
+}

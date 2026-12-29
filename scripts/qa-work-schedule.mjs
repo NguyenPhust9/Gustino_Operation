@@ -1,0 +1,183 @@
+// Local only: isolated LAN data + Vite with a fully stubbed Supabase. Never touches production.
+// `--demo` seeds sample people and keeps running so the page can be tried by hand.
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile } from 'node:fs/promises'
+import { createServer as createNetServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawn } from 'node:child_process'
+import { chromium } from 'playwright-core'
+
+const demo = process.argv.includes('--demo')
+const out = await mkdtemp(join(tmpdir(), 'gustino-roster-'))
+const freePort = () => new Promise((resolve) => { const s = createNetServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)) }) })
+const apiPort = await freePort()
+const api = `http://127.0.0.1:${apiPort}`
+// The demo has no Supabase at all (empty values override .env.local), so logging in stays on this computer.
+process.env.VITE_SUPABASE_URL = demo ? '' : 'https://qa-fake.supabase.co'
+process.env.VITE_SUPABASE_ANON_KEY = demo ? '' : 'qa-fake'
+const { createServer } = await import('vite')
+const lan = spawn(process.execPath, ['scripts/lan-server.mjs'], { env: { ...process.env, GUSTINO_API_PORT: String(apiPort), GUSTINO_DATA_DIR: out }, windowsHide: true, stdio: 'ignore' })
+let vite, browser
+try {
+  for (let i = 0; i < 80 && !await fetch(`${api}/api/health`).then((r) => r.ok).catch(() => false); i++) await new Promise((r) => setTimeout(r, 100))
+  const login = (username) => fetch(`${api}/api/attendance/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: '123456' }) }).then((r) => r.json())
+  const admin = await login('admin')
+  const call = async (path, method = 'GET', body, user = admin) => { const r = await fetch(`${api}/api${path}`, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${user.authToken}` }, body: body && JSON.stringify(body) }); return { status: r.status, data: await r.json().catch(() => null) } }
+  const hire = async (username, name, role, employmentType, positionTitle, branchId) => { const r = await call('/attendance/employees', 'POST', { username, name, role, employmentType, positionTitle, branchId, temporaryPassword: '123456' }); assert.equal(r.status, 200, JSON.stringify(r.data)); return r.data }
+  const lead = await hire('qa.lead', 'Trần Minh Lead', 'shift_leader', 'leader', 'Ca trưởng', 'gold-coast')
+  const full = await hire('qa.full', 'Lê Thu Full', 'staff', 'full_time', 'Full-time', 'gold-coast')
+  const part = await hire('qa.part', 'Phạm An Part', 'staff', 'part_time', 'Part-time', 'gold-coast')
+  const away = await hire('qa.away', 'Võ Hà Xa', 'staff', 'part_time', 'Part-time', 'lotte-vt')
+  vite = await createServer({ logLevel: 'error', server: { host: '127.0.0.1', port: demo ? 5199 : await freePort(), strictPort: true, hmr: false, proxy: { '/api': api } } })
+  await vite.listen()
+  const base = vite.resolvedUrls.local[0].replace(/\/$/, '')
+
+  const lib = await vite.ssrLoadModule('/src/lib/workSchedule.ts')
+  const seg = (start, end, branchId = 'gold-coast') => ({ start, end, branchId })
+  const plan = (segments, extraHours = 0) => ({ status: 'work', segments, extraHours, note: '' })
+  const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 0.51, `${actual} ~ ${expected}`)
+  const ftWage = { scope: 'full_time', period: '2026-01', monthlySalary: 5000000, standardDays: 28, hourlyRate: null, overtimeMultiplier: 1 }
+  const day = lib.calculateDay(plan([seg('06:30', '14:30'), seg('18:00', '22:00')], 1), 'full_time', ftWage)
+  assert.deepEqual([day.days, day.hours, day.overtime], [1, 13, 5]); near(day.pay, 178571.43 + 5 * 22321.43)
+  near(lib.calculateDay(plan([seg('06:30', '14:30')]), 'full_time', { ...ftWage, overtimeMultiplier: 1.5 }).pay, 178571.43)
+  assert.equal(lib.calculateDay(plan([seg('21:00', '06:00')]), 'part_time', { ...ftWage, hourlyRate: 20000 }).pay, 180000, 'Overnight shift')
+  assert.equal(lib.calculateDay({ status: 'OFF', segments: [], extraHours: 0, note: '' }, 'full_time', ftWage).pay, 0)
+  assert.equal(lib.calculateDay(plan([seg('06:30', '14:30')]), 'full_time', null).pay, null, 'Never guesses a missing wage')
+  assert.match(lib.validatePlan(plan([seg('06:30', '14:30'), seg('14:00', '22:00')])), /trùng giờ/)
+  assert.equal(lib.validatePlan(plan([seg('06:30', '14:30'), seg('14:30', '22:00')])), '')
+  assert.match(lib.validatePlan(plan([seg('18:00', '06:00'), seg('05:00', '08:00')])), /^$|trùng/)
+  assert.equal(lib.branchShare(plan([seg('08:00', '14:00'), seg('16:00', '18:00', 'x')]), 'x'), 0.25)
+  const wages = [ftWage, { ...ftWage, period: '2026-06', monthlySalary: 6000000 }, { ...ftWage, scope: 'e', monthlySalary: 9000000 }, { ...ftWage, scope: 'e', period: '2026-08', monthlySalary: null, standardDays: null }]
+  const salary = (id, period) => lib.resolveWage(wages, id, 'full_time', period)?.wage.monthlySalary
+  assert.deepEqual([salary('z', '2025-12'), salary('z', '2026-05'), salary('z', '2026-06'), salary('e', '2026-07'), salary('e', '2026-08')], [undefined, 5000000, 6000000, 9000000, 6000000])
+
+  if (demo) {
+    const month = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 7)
+    const entry = (person, d, segments) => ({ employeeId: person.id, workDate: `${month}-${String(d).padStart(2, '0')}`, status: segments ? 'work' : 'OFF', segments: segments || [], extraHours: 0, note: '' })
+    const m = [seg('06:30', '14:30')], a = [seg('14:00', '22:00')], s = [seg('06:30', '14:30'), seg('18:00', '22:00')]
+    const entries = []
+    for (let d = 1; d <= 21; d++) entries.push(entry(lead, d, d % 7 === 3 ? null : d % 2 ? m : a), entry(full, d, d % 7 === 5 ? null : d % 6 === 0 ? s : d % 2 ? a : m), entry(part, d, d % 7 === 1 ? null : [seg('16:00', '22:00')]))
+    await call('/work-schedule', 'PUT', { entries })
+    console.log(`DEMO ${base}/#work-schedule`)
+    process.on('SIGINT', () => { lan.kill(); process.exit(0) })
+    await new Promise(() => {})
+  }
+
+  // Server refuses everyone but the admin.
+  const leader = await login('catruong')
+  for (const path of ['/work-schedule', '/work-schedule/wages']) assert.equal((await call(path, 'GET', undefined, leader)).status, 403)
+  const untouched = async () => JSON.stringify(await Promise.all(['/attendance/registrations', '/attendance/records'].map((path) => call(path))))
+  const before = await untouched()
+
+  browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' })
+  const open = async (user, viewport) => {
+    const context = await browser.newContext({ viewport, acceptDownloads: true })
+    await context.addInitScript((value) => localStorage.setItem('gustino_user_v1', JSON.stringify(value)), user)
+    await context.route('https://qa-fake.supabase.co/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }, body: '[]' }))
+    const page = await context.newPage(); page.setDefaultTimeout(12000); return page
+  }
+  const page = await open(admin, { width: 1600, height: 950 })
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.goto(`${base}/#work-schedule`)
+  await page.locator('nav, aside').getByText('Xếp lịch làm', { exact: true }).first().waitFor()
+  await page.locator('.ws-month input').fill('2027-01')
+  await page.locator('.ws-bar select').first().selectOption('gold-coast')
+  const cell = (person, date) => page.getByRole('button', { name: `${person.name} ngày ${date}`, exact: true })
+  await cell(full, '04/01').waitFor()
+  const saved = async () => { await page.locator('.ws-status').getByText('Đã lưu').waitFor(); return (await call('/work-schedule?from=2026-12-01&to=2027-02-28')).data }
+  assert.equal(await page.locator('.ws-scroll tbody').getByText(away.name).count(), 0)
+  // Brush
+  const brushes = page.getByRole('group', { name: 'Chọn ca để xếp' })
+  await brushes.getByRole('button', { name: '06:30 - 14:30' }).click()
+  for (const date of ['04/01', '05/01', '06/01']) await cell(full, date).click()
+  await brushes.getByRole('button', { name: 'OFF', exact: true }).click(); await cell(full, '07/01').click()
+  await brushes.getByRole('button', { name: '14:00 - 22:00' }).click(); await cell(part, '04/01').click(); await cell(lead, '11/01').click(); await cell(part, '05/01').click()
+  await brushes.getByRole('button', { name: 'Xóa ô' }).click(); await cell(part, '05/01').click()
+  assert.equal((await saved()).length, 6)
+  // Editor: two shifts, one at another branch, overlap refused.
+  await brushes.getByRole('button', { name: 'Bấm ô để sửa' }).click()
+  await cell(full, '08/01').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Chọn ca có sẵn 1').selectOption('06:30-14:30')
+  await dialog.getByRole('button', { name: '+ Thêm ca trong ngày' }).click()
+  await dialog.getByLabel('Giờ vào ca 2').fill('630'); await dialog.getByLabel('Giờ ra ca 2').focus(); assert.equal(await dialog.getByLabel('Giờ vào ca 2').inputValue(), '06:30')
+  await dialog.getByLabel('Giờ vào ca 2').fill('1400'); await dialog.getByLabel('Giờ ra ca 2').fill('22:00')
+  await dialog.getByRole('button', { name: 'Lưu', exact: true }).click()
+  await dialog.getByText('Các ca trong ngày đang bị trùng giờ.').waitFor()
+  await dialog.getByLabel('Giờ vào ca 2').fill('18:00'); await dialog.getByLabel('Chi nhánh ca 2').selectOption('lotte-vt')
+  await dialog.getByText('12 giờ = 1 công + 4 giờ tăng ca').waitFor()
+  await dialog.getByLabel(/Tăng ca phát sinh/).fill('1'); await dialog.getByLabel('Ghi chú').fill('đông khách')
+  await page.screenshot({ path: join(out, '1-editor.png') })
+  await dialog.getByRole('button', { name: 'Lưu', exact: true }).click()
+  // Copy the week 04-10 into 11-17: fills blanks only, without the one-off overtime.
+  await page.getByLabel('Chép từ tuần trước sang').selectOption('2027-01-11')
+  await page.getByRole('button', { name: 'Chép vào ô trống' }).click()
+  await page.getByText('Đã chép 6 ô từ tuần trước').waitFor()
+  let entries = await saved()
+  assert.equal(entries.length, 13)
+  const find = (person, date) => entries.find((item) => item.employeeId === person.id && item.workDate === date)
+  assert.deepEqual([find(full, '2027-01-08').extraHours, find(full, '2027-01-15').extraHours, find(full, '2027-01-15').note, find(full, '2027-01-15').segments.length], [1, 0, '', 2])
+  assert.equal(find(lead, '2027-01-11').segments[0].start, '14:00')
+  // Wages
+  await page.getByRole('button', { name: 'Công & lương' }).click()
+  await page.getByText(/Chưa có lương của/).waitFor()
+  await page.getByRole('button', { name: 'Nhập mức lương' }).first().click()
+  await dialog.getByLabel('Lương tháng Full-time').fill('5000000')
+  await dialog.getByRole('button', { name: 'Lưu mức lương' }).click()
+  await dialog.getByText('Full-time: hãy nhập đủ lương tháng').waitFor()
+  await dialog.getByLabel('Ngày công chuẩn Full-time').fill('28')
+  await dialog.getByText('1 công = 178.571đ, 1 giờ tăng ca = 22.321đ').waitFor()
+  await dialog.getByLabel('Lương tháng Ca trưởng / Ca phó').fill('5500000'); await dialog.getByLabel('Ngày công chuẩn Ca trưởng / Ca phó').fill('27')
+  await dialog.getByLabel('Lương 1 giờ Part-time').fill('22000')
+  await dialog.getByLabel('Thêm mức riêng cho').selectOption(part.id)
+  await dialog.getByLabel(`Lương 1 giờ ${part.name}`).fill('25000')
+  await page.screenshot({ path: join(out, '2-wages.png') })
+  await dialog.getByRole('button', { name: 'Lưu mức lương' }).click()
+  await page.getByText('Đã lưu mức lương.').waitFor()
+  const line = (person) => page.locator('.ws-scroll tbody tr').filter({ hasText: person.name })
+  // Full-time: 8 days, overtime 5 + 4 hours. Part-time: 2 x 8h x 25.000 (personal rate).
+  assert.ok((await line(full).innerText()).includes(Math.round(8 * 5000000 / 28 + 9 * 5000000 / 28 / 8).toLocaleString('vi-VN')), await line(full).innerText())
+  assert.ok((await line(part).innerText()).includes('400.000đ'))
+  assert.ok((await line(lead).innerText()).includes('203.704đ'))
+  assert.deepEqual((await call('/work-schedule/wages')).data.map((wage) => wage.period), ['2027-01', '2027-01', '2027-01', '2027-01'])
+  await page.screenshot({ path: join(out, '3-pay.png') })
+  // Excel: same layout as the template, no pay in it.
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Xuất Excel' }).click()])
+  const file = join(out, 'lich.xlsx'); await download.saveAs(file)
+  const ExcelJS = (await import('exceljs')).default, book = new ExcelJS.Workbook()
+  await book.xlsx.load(await readFile(file))
+  const cells = []; book.worksheets[0].eachRow((row) => row.eachCell((c) => cells.push(String(c.value))))
+  for (const text of ['STT', full.name, '06:30 - 14:30', 'OFF', 'X', 'Giờ tăng ca', 'TOTAL GIỜ CÔNG']) assert.ok(cells.includes(text), `Excel has ${text}`)
+  assert.ok(!cells.some((text) => /lương|178571|5000000|25000/i.test(text)), 'No pay in the exported file')
+  // The other branch shows its visitor and only its share; February reads nothing.
+  await page.locator('.ws-bar select').first().selectOption('lotte-vt')
+  await line(full).waitFor(); await line(away).waitFor()
+  await page.getByText(/Các dòng tổng bên dưới chỉ tính/).waitFor()
+  await page.getByRole('button', { name: 'Tháng trước' }).click()
+  await line(away).waitFor(); assert.equal(await line(full).count(), 0)
+  // Failed save: tells the admin and restores the real schedule.
+  await page.getByRole('button', { name: 'Lịch ca' }).click()
+  await page.route('**/api/work-schedule', (route) => route.request().method() === 'PUT' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"Mất kết nối."}' }) : route.continue())
+  await brushes.getByRole('button', { name: 'OFF', exact: true }).click(); await cell(away, '01/12').click()
+  await page.getByText(/Mất kết nối\. Lịch đã được tải lại/).waitFor()
+  await cell(away, '01/12').waitFor(); assert.equal((await cell(away, '01/12').innerText()).trim(), '')
+  assert.equal(await untouched(), before, 'Registrations and attendance are untouched')
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No sideways page scroll on a phone')
+  await page.waitForTimeout(600); await page.screenshot({ path: join(out, '4-phone.png') })
+  assert.ok(await page.locator('.ws-month button').last().evaluate((node) => node.getBoundingClientRect().right <= innerWidth), 'Controls fit on a phone')
+  // Others never see the page.
+  const other = await open(leader, { width: 1300, height: 800 })
+  await other.goto(`${base}/#work-schedule`); await other.waitForTimeout(1500)
+  assert.equal(await other.getByText('Xếp lịch làm').count(), 0)
+  assert.deepEqual(errors, [])
+  console.log('WORK_SCHEDULE_OK', out)
+} catch (error) {
+  await browser?.contexts()[0]?.pages()[0]?.screenshot({ path: join(out, 'fail.png') }).catch(() => {})
+  console.error('FAILED', out); throw error
+} finally {
+  await browser?.close(); await vite?.close(); lan.kill()
+}
+process.exit(0)
