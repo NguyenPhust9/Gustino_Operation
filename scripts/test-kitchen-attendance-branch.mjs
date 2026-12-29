@@ -26,7 +26,7 @@ assert.match(attendancePage, /if \(user\.role === 'kitchen'\) return \[user\.bra
 assert.match(access, /isBranchlessRole\(role: Role\) \{\s*return role === 'manager' \|\| role === 'supmt'/)
 assert.match(edge, /const branchId = branchlessRole \? null : String\(payload\.branchId \|\| ''\)/)
 assert.match(attendanceLib, /if \(user\.role === 'kitchen'\) return branchIds\(\)/)
-assert.match(kitchen, /permittedBranchIds\(user\)/)
+assert.match(kitchen, /fetchSupplyRequests\(user, 'all'/)
 assert.match(lan, /function canAccessAttendanceBranch\(user, branchId\)[\s\S]*branchId === user\.branchId/)
 assert.match(adminPage, /branchId: isBranchlessRole\(employee\.role\) \? undefined : draft\.branchId/)
 assert.doesNotMatch(adminPage, /employee\.role === 'kitchen' \? \([\s\S]*?Bếp trung tâm/)

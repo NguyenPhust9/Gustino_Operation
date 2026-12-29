@@ -124,7 +124,8 @@ export async function fetchConfiguredBranchRows(user?: AppUser): Promise<ConfigB
 
 function userBranchScope(user?: AppUser) {
   if (!user) return null
-  if (user.role === 'admin' || user.role === 'supmt' || user.canRoamBranches) return null
+  // Bếp nhận đơn của mọi chi nhánh nên cần đủ tên chi nhánh.
+  if (user.role === 'admin' || user.role === 'supmt' || user.role === 'kitchen' || user.canRoamBranches) return null
   const ids = userBranchIds(user)
   return ids.length ? ids : null
 }

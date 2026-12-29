@@ -168,12 +168,13 @@ export async function createBranchSupplyOrders(user: AppUser, orders: BranchSupp
   }))))
   if (error) throw new Error(error.message)
 }
-export async function fetchSupplyRequests(user: AppUser, branchIds: string[], options: { activeOnly?: boolean } = {}): Promise<SupplyRequest[]> {
-  const authorizedBranchIds = Array.from(new Set(branchIds.filter(Boolean)))
-  if (!authorizedBranchIds.length) return []
+/** `'all'`: mọi chi nhánh mà quyền trên máy chủ cho phép (trang bếp). */
+export async function fetchSupplyRequests(user: AppUser, branchIds: string[] | 'all', options: { activeOnly?: boolean } = {}): Promise<SupplyRequest[]> {
+  const authorizedBranchIds = branchIds === 'all' ? null : Array.from(new Set(branchIds.filter(Boolean)))
+  if (authorizedBranchIds && !authorizedBranchIds.length) return []
   if (shouldUseLanApi(user)) {
     const params = new URLSearchParams()
-    params.set('branchIds', authorizedBranchIds.join(','))
+    params.set('branchIds', authorizedBranchIds ? authorizedBranchIds.join(',') : 'all')
     const rows = await supplyApi<SupplyRequest[]>(user, `?${params.toString()}`)
     return options.activeOnly ? rows.filter((row) => row.status === 'pending' || row.status === 'acknowledged') : rows
   }
@@ -181,10 +182,10 @@ export async function fetchSupplyRequests(user: AppUser, branchIds: string[], op
     let query = supabase!
     .from('supply_requests')
     .select('*')
-    .in('branch_id', authorizedBranchIds)
     .order('created_at', { ascending: false })
     .order('id', { ascending: false })
     .range(from, to)
+    if (authorizedBranchIds) query = query.in('branch_id', authorizedBranchIds)
     if (options.activeOnly) query = query.in('status', ['pending', 'acknowledged'])
     return query
   })

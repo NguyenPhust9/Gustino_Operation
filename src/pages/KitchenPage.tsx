@@ -1,6 +1,5 @@
 ﻿import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { branchName as configuredBranchName } from '../lib/branches'
-import { permittedBranchIds } from '../lib/attendance'
+import { branchName as configuredBranchName, useConfiguredBranches } from '../lib/branches'
 import { T, useLang } from '../lib/i18n'
 import { supabase, uniqueChannelName } from '../lib/supabase'
 import { burstGuard } from '../lib/browser'
@@ -42,13 +41,13 @@ export function KitchenPage({ user }: Props) {
   const [kitchenHistorySearch, setKitchenHistorySearch] = useState('')
   const seenPendingIds = useRef<Set<string>>(new Set())
   const initialized = useRef(false)
-  const branchIds = useMemo(
-    () => permittedBranchIds(user),
-    [user],
-  )
+  // Chỉ dùng cho tên/màu chi nhánh. Đơn thì tải tất cả, không lọc theo danh sách này:
+  // danh sách lúc mới mở trang còn thiếu các chi nhánh thêm sau.
+  const branches = useConfiguredBranches({ user })
+  const branchIds = useMemo(() => branches.map((branch) => branch.id), [branches])
 
   const refresh = useCallback(async () => {
-    const nextRequests = await fetchSupplyRequests(user, branchIds, { activeOnly: true })
+    const nextRequests = await fetchSupplyRequests(user, 'all', { activeOnly: true })
     const pendingIds = new Set(nextRequests.filter((item) => item.status === 'pending').map((item) => item.id))
     const newest = initialized.current
       ? nextRequests.find((item) => item.status === 'pending' && !seenPendingIds.current.has(item.id))
@@ -58,12 +57,12 @@ export function KitchenPage({ user }: Props) {
     seenPendingIds.current = pendingIds
     initialized.current = true
     if (newest) notifyKitchen(newest, tx)
-  }, [branchIds, tx, user])
+  }, [tx, user])
 
   useEffect(() => {
     let active = true
     setLoading(true)
-    fetchSupplyRequests(user, branchIds, { activeOnly: true })
+    fetchSupplyRequests(user, 'all', { activeOnly: true })
       .then((items) => {
         if (!active) return
         setRequests(items)
@@ -74,18 +73,18 @@ export function KitchenPage({ user }: Props) {
       .catch((reason) => setFeedback(reason instanceof Error ? reason.message : tx.kitchenLoadError))
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [branchIds, tx.kitchenLoadError, user])
+  }, [tx.kitchenLoadError, user])
 
   useEffect(() => {
     if (!historyOpen) return
     let active = true
     setHistoryLoading(true)
-    fetchSupplyRequests(user, branchIds)
+    fetchSupplyRequests(user, 'all')
       .then((items) => { if (active) setHistoryRequests(items) })
       .catch((reason) => { if (active) setFeedback(reason instanceof Error ? reason.message : tx.kitchenLoadError) })
       .finally(() => { if (active) setHistoryLoading(false) })
     return () => { active = false }
-  }, [historyOpen, historyRevision, branchIds, user, tx.kitchenLoadError])
+  }, [historyOpen, historyRevision, user, tx.kitchenLoadError])
 
   useEffect(() => {
     const timer = window.setInterval(() => void refresh().catch(() => {}), 8000)

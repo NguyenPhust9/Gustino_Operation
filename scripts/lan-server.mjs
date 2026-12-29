@@ -810,8 +810,9 @@ async function handleApi(request, response, url) {
     const allowedBranchIds = ['admin', 'manager', 'kitchen', 'supmt'].includes(user.role)
       ? requestedBranchIds.filter((id) => canAccessBranch(user, id))
       : [user.branchId]
+    const allBranches = requestedBranchIds.includes('all') && ['admin', 'manager', 'kitchen', 'supmt'].includes(user.role)
     const rows = (store.supplyRequests || [])
-      .filter((item) => allowedBranchIds.includes(item.branchId))
+      .filter((item) => allBranches || allowedBranchIds.includes(item.branchId))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     return json(response, 200, rows)
   }
