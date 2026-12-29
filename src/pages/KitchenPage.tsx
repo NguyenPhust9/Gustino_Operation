@@ -168,7 +168,8 @@ export function KitchenPage({ user }: Props) {
   }
 
   const isManager = user.role === 'manager' || user.role === 'admin'
-  const pending = useMemo(() => groupSupplyOrders(requests.filter((item) => item.status === 'pending')).sort(compareSupplyOrdersByDelivery), [requests])
+  // Đơn mới: đặt sau nằm trên. Đơn đã xác nhận: cần giao sớm nằm trên.
+  const pending = useMemo(() => groupSupplyOrders(requests.filter((item) => item.status === 'pending')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [requests])
   const acknowledged = useMemo(() => groupSupplyOrders(requests.filter((item) => item.status === 'acknowledged')).sort(compareSupplyOrdersByDelivery), [requests])
   const fulfilled = useMemo(() => groupSupplyOrders(historyRequests.filter((item) => item.status === 'fulfilled')), [historyRequests])
   const cancelled = useMemo(() => groupSupplyOrders(historyRequests.filter((item) => item.status === 'cancelled')), [historyRequests])
@@ -233,7 +234,6 @@ export function KitchenPage({ user }: Props) {
           title={tx.kitchenNewOrders}
           emptyText={loading ? tx.kitchenLoading : tx.kitchenNoNew}
           orders={pending}
-          byDelivery
           busyIds={busyIds}
           branchIds={branchIds}
           nextLabel={tx.kitchenAccept}
@@ -402,7 +402,7 @@ function KitchenColumn({
                   <span>{order.items.length} {en ? 'items' : 'món'}</span>
                   <small className="kt-code">{en ? 'Order' : 'Mã đơn'} {order.code}</small>
                   <small>{order.requestedByName} · {en ? 'ordered' : 'đặt'} {formatDateTime(order.createdAt)}</small>
-                  {!byDelivery && <small>{en ? 'Delivery' : 'Nhận'}: {delivery}</small>}
+                  {!byDelivery && <small className={onNext ? `kt-delivery${due?.late ? ' late' : ''}` : undefined}>{en ? 'Deliver' : 'Giao'} {delivery}{onNext && due && <b>{due.label}</b>}</small>}
                 </header>
                 <ul>
                   {order.items.map((item) => (
