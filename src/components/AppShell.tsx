@@ -351,6 +351,7 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
     setPayslipNotificationOpen(false)
     onNavigate('messages')
   }}><IconMessage /></button>
+  const adminOrdering = user.role === 'admin' && visibleNav.find(isActive)?.section === 'requests'
   const activeLabel = page === 'messages' ? (lang === 'en' ? 'Messages' : 'Tin nhắn') : page === 'my-payslips' ? 'Phiếu lương của tôi' : visibleNav.find(isActive)?.label || 'GUSTINO'
   const navKey = (item: NavItem) => `${item.id}:${item.section || ''}`
   const operationGuide = OPERATION_GUIDE_ITEMS.filter((item) => item.canShow(user))
@@ -578,7 +579,9 @@ export function AppShell({ user, page, currentSection, onNavigate, onLogout, chi
       </aside>
 
       <header className="crm-desktop-header">
-        <div className="crm-header-title"><small>GUSTINO / Quản trị</small><strong>{activeLabel}</strong></div>
+        {adminOrdering
+          ? <div className="crm-header-title with-icon"><small>GUSTINO / Quản trị › {activeLabel}</small><strong><IconCart />Đặt hàng</strong></div>
+          : <div className="crm-header-title"><small>GUSTINO / Quản trị</small><strong>{activeLabel}</strong></div>}
         <div className="crm-header-actions">
           {canSwitchBranch && (
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: '#f1f5f9', padding: '4px 10px', borderRadius: 999, border: '1px solid #cbd5e1', fontSize: 12, fontWeight: 600 }}>
@@ -770,6 +773,14 @@ function IconCalendar() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
+    </svg>
+  )
+}
+
+function IconCart() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /><path d="M2 3h3l3 12h11l3-9H6" />
     </svg>
   )
 }

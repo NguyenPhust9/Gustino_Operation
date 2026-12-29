@@ -19028,31 +19028,3 @@ body { background: #f7f8f5; font-size: 14px; }
 .left-employee-page > header { display: flex; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--navy); }
 .left-employee-page > header p { margin: 4px 0 0; font-size: 14px; line-height: 1.5; }
 .left-employee-page > header button { flex: none; width: auto; min-height: 44px; }
-
-/* Admin tạo đơn đặt hàng riêng cho từng chi nhánh */
-.admin-order-form { margin: 14px 0; padding: 16px; border: 1px solid #dce4e9; border-radius: 16px; background: #fbfcf8; }
-.admin-order-branches { display: flex; flex-wrap: wrap; gap: 8px; }
-.admin-order-branches button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid #dce4e9; border-radius: 10px; background: #fff; color: var(--navy); font-size: 13px; text-align: left; }
-.admin-order-branches button.filled { border-color: #8fae2b; background: #f1f7dc; }
-.admin-order-branches button[aria-pressed="true"] { border-color: var(--navy); box-shadow: inset 0 0 0 1px var(--navy); font-weight: 800; }
-.admin-order-branches b { padding: 2px 8px; border-radius: 999px; background: #58750d; color: #fff; font-size: 11px; }
-.admin-order-current { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-.admin-order-current h3 { margin: 0; font-size: 17px; }
-.admin-order-current select { width: auto; max-width: 100%; min-height: 42px; border-radius: 10px; background: #fff; font-size: 13px; }
-.admin-order-error { margin: 0; color: #b51f42; font-size: 13px; font-weight: 700; }
-/* Trang Đơn hàng của admin: chữ to, dễ đọc */
-.admin-order-form .admin-order-branches button { font-size: 14px; }
-.admin-order-form .order-delivery-fields label, .admin-order-form .order-entry-head { font-size: 12px; letter-spacing: 0; text-transform: none; }
-.admin-order-form .order-delivery-fields p, .admin-order-form .order-entry-specification { font-size: 13px; }
-.admin-order-form .order-entry-row input, .admin-order-form .order-entry-row select { font-size: 15px; }
-.admin-own-orders { display: grid; gap: 10px; margin: 22px 0 14px; }
-.admin-own-orders h3 { margin: 0; font-size: 17px; }
-.admin-own-orders article { padding: 14px 16px; border: 1px solid #dce4e9; border-radius: 14px; background: #fff; }
-.admin-own-orders header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-.admin-own-orders header strong { font-size: 15px; }
-.admin-own-orders small { color: #59677a; font-size: 13px; }
-.admin-own-orders ul { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
-.admin-own-orders li { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
-.admin-own-orders .supply-status-badge { flex: none; font-size: 12px; }
-.admin-order-cancel { display: block; min-height: 40px; margin: 12px 0 0 auto; padding: 0 16px; border: 1px solid #efc3ce; border-radius: 10px; background: #fff; color: #b51f42; font-size: 14px; font-weight: 700; }
-.admin-order-cancel:disabled { opacity: .6; }

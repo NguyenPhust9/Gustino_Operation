@@ -1,15 +1,16 @@
-// Admin lập đơn cho các chi nhánh bằng AdminOrderForm ngay trong mục quản trị (29/12/2026),
+// Admin lập đơn cho các chi nhánh bằng AdminOrders ngay trong mục quản trị (29/12/2026),
 // không dùng trang lập phiếu của chi nhánh. Admin chỉ hủy được đơn của chính mình, không xóa đơn. Danh sách đơn:
 // có bộ lọc (chi nhánh + khoảng ngày dùng chung của trang Quản trị, thêm tab trạng thái)
 // và xuất được Excel. Kịch bản này khóa lại hợp đồng đó ở mức mã nguồn.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 
-const [admin, shell, app, orders] = await Promise.all([
+const [admin, shell, app, orders, adminOrders] = await Promise.all([
   readFile(new URL('../src/pages/AdminPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/components/AppShell.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/App.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/OrdersPage.tsx', import.meta.url), 'utf8'),
+  readFile(new URL('../src/components/AdminOrders.tsx', import.meta.url), 'utf8'),
 ])
 
 // 1. Sidebar admin phải trỏ mục "Đơn hàng" vào mục quản trị, KHÔNG vào trang lập phiếu.
@@ -43,7 +44,9 @@ const requestsSection = sourceBetween(
 )
 assert.ok(requestsSection, 'Không tìm thấy mục ĐẶT HÀNG trong trang Quản trị.')
 assert.match(requestsSection, /admin-readonly-note/, 'Mục đặt hàng của admin thiếu ghi chú chỉ đọc.')
-assert.match(requestsSection, /user\.role === 'admin' && \([\s\S]*<AdminOrderForm[\s\S]*ownSupplyOrders\.map[\s\S]*user\.role !== 'admin' && \(/, 'Admin chỉ có form tạo đơn và đơn của mình; danh sách mọi đơn dành cho SUP MT.')
+assert.match(admin, /const adminOrdering = activeSection === 'requests' && user\.role === 'admin'/, 'Trang tạo đơn phải chỉ dành cho admin.')
+assert.match(requestsSection, /\{adminOrdering && \(\s*<AdminOrders[\s\S]*user\.role !== 'admin' && \(/, 'Danh sách mọi đơn chỉ dành cho SUP MT.')
+assert.match(adminOrders, /requests\.filter\(\(request\) => request\.requestedBy === user\.id\)/, 'Admin chỉ xem đơn do mình gửi.')
 for (const forbidden of ['updateSupplyRequestStatus', 'deleteSupplyRequest']) {
   assert.ok(
     !requestsSection.includes(forbidden),

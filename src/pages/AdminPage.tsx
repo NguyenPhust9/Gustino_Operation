@@ -62,8 +62,8 @@ import { buildDailyRevenueRows } from '../lib/revenue'
 import { fetchSalesReceiptsRange, type SalesReceipt } from '../lib/salesReceipts'
 import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { emailToUsername, validateUsername } from '../lib/authIdentity'
-import { AdminOrderForm } from '../components/AdminOrderForm'
-import { canCancelSupplyRequest, cancelSupplyRequests, fetchSupplyRequests, groupSupplyOrders, formatSupplyRequestDelivery, type SupplyOrder, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
+import { AdminOrders } from '../components/AdminOrders'
+import { fetchSupplyRequests, formatSupplyRequestDelivery, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
 import { fetchActiveUsers } from '../lib/activeUsers'
 import { AttendanceAdjustmentArchive } from '../components/AttendanceAdjustmentArchive'
 import { AttendancePage } from './AttendancePage'
@@ -481,8 +481,6 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   })
   const [employeeCrmSaving, setEmployeeCrmSaving] = useState(false)
   const [temporaryCredential, setTemporaryCredential] = useState<{ username: string; password: string } | null>(null)
-  const [orderFormKey, setOrderFormKey] = useState(0)
-  const [cancellingOrder, setCancellingOrder] = useState('')
   const [supplyStatusFilter, setSupplyStatusFilter] = useState<'all' | SupplyRequestStatus>('all')
   const [inventoryDetailBranchId, setInventoryDetailBranchId] = useState('')
   // Màn Quản trị › Kho: trước đây đổ THẲNG mọi SKU, mọi ca và mọi phiếu trong kỳ
@@ -1339,10 +1337,14 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   const periodRevenueRows = buildDailyRevenueRows(reportSnapshots, bagAllocations, movements, { branchId, from, to, receipts: salesReceipts })
   const adminRevenueTrendRows = buildAdminDailyTrendRows(periodRevenueRows, { from, to })
   const adminRevenueArea = buildAdminAreaChart(adminRevenueTrendRows, Math.max(...adminRevenueTrendRows.map((row) => row.revenue), 1))
-  function setQuickRange(kind: 'today' | 'month' | 'previousMonth') {
-    const range = kind === 'today' ? { from: localDateKey(), to: localDateKey() }
+  function quickRange(kind: 'today' | 'month' | 'previousMonth') {
+    return kind === 'today' ? { from: localDateKey(), to: localDateKey() }
       : kind === 'month' ? monthRange()
         : monthRange(-1)
+  }
+
+  function setQuickRange(kind: 'today' | 'month' | 'previousMonth') {
+    const range = quickRange(kind)
     setFrom(range.from)
     setTo(range.to)
   }
@@ -1675,28 +1677,6 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     acknowledged: rangeSupplyRequests.filter((req) => req.status === 'acknowledged').length,
     fulfilled: rangeSupplyRequests.filter((req) => req.status === 'fulfilled').length,
     cancelled: rangeSupplyRequests.filter((req) => req.status === 'cancelled').length,
-  }
-  // Trang Đơn hàng của admin chỉ hiện đơn do chính admin gửi, không theo bộ lọc ngày/chi nhánh.
-  const ownSupplyOrders = groupSupplyOrders(supplyRequests.filter((req) => req.requestedBy === user.id))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20)
-  async function cancelOwnOrder(order: SupplyOrder) {
-    const items = order.items.filter(canCancelSupplyRequest)
-    if (cancellingOrder || !items.length) return
-    const name = branchName(order.branchId) || order.branchId
-    const accepted = items.some((item) => item.status === 'acknowledged')
-    if (!window.confirm(`Hủy đơn của ${name}?\n${items.map((item) => `• ${item.productName}: ${formatNumber(item.quantity)} ${item.unit}`).join('\n')}${accepted ? '\nBếp đã nhận đơn này, hãy báo bếp biết.' : ''}`)) return
-    setCancellingOrder(order.key)
-    try {
-      const cancelled = await cancelSupplyRequests(user, items.map((item) => item.id))
-      setFeedback(cancelled === items.length
-        ? `Đã hủy đơn của ${name}.`
-        : `Hủy được ${cancelled}/${items.length} món của ${name}. Món còn lại bếp đã gửi hoặc đã đổi trạng thái.`)
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể hủy đơn đặt hàng.')
-    } finally {
-      setCancellingOrder('')
-      void refresh(false)
-    }
   }
   const filteredSupplyRequests = rangeSupplyRequests.filter((req) =>
     supplyStatusFilter === 'all' || req.status === supplyStatusFilter)
@@ -2459,9 +2439,12 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     window.requestAnimationFrame(() => document.getElementById('attendance-detail-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
+  // Trang Đặt hàng của admin có thanh chọn chi nhánh/ngày riêng.
+  const adminOrdering = activeSection === 'requests' && user.role === 'admin'
+
   return (
     <div className="page admin-page">
-      <div className="admin-filter-bar admin-date-filters">
+      {!adminOrdering && <div className="admin-filter-bar admin-date-filters">
           <label>{text.branch}
             <select value={branchId} onChange={(event) => { setBranchId(event.target.value); setEmployeeId('') }}>
               <option value="">{text.allBranches}</option>
@@ -2475,7 +2458,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
             <button onClick={() => setQuickRange('month')}>{text.thisMonth}</button>
             <button onClick={() => setQuickRange('previousMonth')}>{text.previousMonth}</button>
           </div>
-      </div>
+      </div>}
 
       {readOnly && <div className="feedback-bar">Chế độ giám sát (SUP MT): chỉ xem và xuất báo cáo, mọi thao tác chỉnh sửa dữ liệu đều do Admin thực hiện.</div>}
       {error && <div className="feedback-bar">{error}<button onClick={() => setError('')}>×</button></div>}
@@ -3571,43 +3554,25 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
           )}
 
           {/* ===== ĐẶT HÀNG ===== */}
-          {activeSection === 'requests' && user.role === 'admin' && (
-            <section className="erp-workspace-panel admin-requests-workspace">
-              <div className="section-title"><h2>Đặt hàng cho chi nhánh</h2></div>
-              <AdminOrderForm
-                key={orderFormKey}
-                user={user}
-                branches={visibleBranches.filter((branch) => branch.id !== 'central-kitchen')}
-                initialBranchId={branchId}
-                onReset={() => setOrderFormKey((key) => key + 1)}
-                onSent={(message) => { setOrderFormKey((key) => key + 1); setFeedback(message); void refresh(false) }}
-              />
-              <div className="admin-own-orders">
-                <h3>Đơn bạn đã gửi</h3>
-                {ownSupplyOrders.map((order) => (
-                  <article key={order.key}>
-                    <header>
-                      <strong>{branchName(order.branchId) || order.branchId}</strong>
-                      <small>Gửi {formatDate(localDateKey(new Date(order.createdAt)))} · Nhận {formatSupplyRequestDelivery(order)}</small>
-                    </header>
-                    <ul>
-                      {order.items.map((item) => (
-                        <li key={item.id}>
-                          <span>{item.productName} · <b>{formatNumber(item.quantity)} {item.unit}</b>{item.note && <small> {item.note}</small>}</span>
-                          <span className={`supply-status-badge ${item.status}`}>{supplyStatusLabel(item.status)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                    {order.items.some(canCancelSupplyRequest) && (
-                      <button type="button" className="admin-order-cancel" disabled={Boolean(cancellingOrder)} onClick={() => void cancelOwnOrder(order)}>
-                        {cancellingOrder === order.key ? 'Đang hủy…' : 'Hủy đơn'}
-                      </button>
-                    )}
-                  </article>
-                ))}
-                {!ownSupplyOrders.length && <p className="empty-copy">Bạn chưa gửi đơn nào.</p>}
-              </div>
-            </section>
+          {adminOrdering && (
+            <AdminOrders
+              user={user}
+              branches={visibleBranches.filter((branch) => branch.id !== 'central-kitchen')}
+              requests={supplyRequests}
+              branchName={branchName}
+              branchId={branchId}
+              onBranchChange={(id) => { setBranchId(id); setEmployeeId('') }}
+              from={from}
+              to={to}
+              onFromChange={setFrom}
+              onToChange={setTo}
+              quickRange={(['today', 'month', 'previousMonth'] as const).find((kind) => {
+                const range = quickRange(kind)
+                return range.from === from && range.to === to
+              }) || ''}
+              onQuickRange={setQuickRange}
+              onChanged={() => void refresh(false)}
+            />
           )}
           {activeSection === 'requests' && user.role !== 'admin' && (
             <section className="erp-workspace-panel admin-requests-workspace">
