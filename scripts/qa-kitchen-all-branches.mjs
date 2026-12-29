@@ -33,7 +33,8 @@ try {
   globalThis.fetch = realFetch
 
   const order = (id, branch_id) => ({ id, order_code: `29122026-00${'ABC'.indexOf(id) + 1}`, branch_id, product_name: `Món ${id}`, quantity: 3, unit: 'kg', note: '', requested_by: 'a1', requested_by_name: 'Admin', status: 'pending', created_at: `2026-12-29T0${4 + 'ABC'.indexOf(id)}:41:57Z`, updated_at: '2026-12-29T04:41:57Z', requested_delivery_date: `2026-12-3${'ABC'.indexOf(id) % 2}`, requested_delivery_period: 'morning' })
-  const orders = [order('A', '157'), order('B', '333'), order('C', 'gold-coast')]
+  // C is one order with two items.
+  const orders = [order('A', '157'), order('B', '333'), order('C', 'gold-coast'), { ...order('C', 'gold-coast'), id: 'D', product_name: 'Món D' }]
   browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' })
   for (const branchesFail of [false, true]) {
     const context = await browser.newContext({ viewport: { width: 1300, height: 900 } })
@@ -60,6 +61,10 @@ try {
       return reply(200, [])
     })
     const page = await context.newPage()
+    page.setDefaultTimeout(8000)
+    const patches = [], popups = []
+    page.on('request', (request) => { if (request.method() === 'PATCH') patches.push(decodeURIComponent(request.url()) + request.postData()) })
+    page.on('dialog', (popup) => { popups.push(popup.message()); void popup.dismiss() })
     const errors = []
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(`${vite.resolvedUrls.local[0]}#/kitchen`)
@@ -69,6 +74,31 @@ try {
     if (!branchesFail) await page.locator('.kt-order header strong', { hasText: '157 đường số 1' }).waitFor()
     if (!branchesFail) await page.screenshot({ path: join(tmpdir(), 'gustino-kitchen-all.png') })
     assert.deepEqual(await page.locator('.kt-code').allInnerTexts(), ['Mã đơn 29122026-003', 'Mã đơn 29122026-002', 'Mã đơn 29122026-001'], 'Newest order first')
+    if (!branchesFail) {
+      const ask = page.getByRole('dialog'), first = page.locator('.kt-order').first()
+      await first.locator('.kt-cancel').click()
+      await ask.getByText('Hủy đơn này?').waitFor()
+      const text = await ask.innerText()
+      for (const part of ['Gold Coast', '29122026-003', 'Món C', 'Món D', '3 kg']) assert.ok(text.includes(part), part)
+      await page.screenshot({ path: join(tmpdir(), 'gustino-kitchen-cancel.png') })
+      await page.keyboard.press('Enter') // the safe button has focus
+      await ask.waitFor({ state: 'detached' })
+      await first.locator('.kt-cancel').click()
+      await page.keyboard.press('Escape')
+      await ask.waitFor({ state: 'detached' })
+      assert.deepEqual(patches, [], 'Nothing is cancelled without the red button')
+      await page.setViewportSize({ width: 360, height: 640 })
+      await first.getByRole('button', { name: /Hủy.*: Món D/ }).click()
+      await ask.getByText('Hủy món này?').waitFor()
+      assert.ok(!(await ask.innerText()).includes('Món C'))
+      await page.screenshot({ path: join(tmpdir(), 'gustino-kitchen-cancel-mobile.png') })
+      const sent = page.waitForRequest((request) => request.method() === 'PATCH')
+      await ask.getByRole('button', { name: 'Hủy món' }).click()
+      await sent
+      assert.equal(patches.length, 1)
+      assert.match(patches[0], /id=eq\.D.*"status":"cancelled"/)
+      assert.deepEqual(popups, [], 'No browser popups')
+    }
     assert.deepEqual(errors, [])
     await context.close()
   }

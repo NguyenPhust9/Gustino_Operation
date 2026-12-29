@@ -36,6 +36,7 @@ export function KitchenPage({ user }: Props) {
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState('')
   const [busyIds, setBusyIds] = useState<string[]>([])
+  const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null)
   const [kitchenHistoryStatus, setKitchenHistoryStatus] = useState<'all' | SupplyRequestStatus>('all')
   const [kitchenHistoryDeliveryDate, setKitchenHistoryDeliveryDate] = useState('')
   const [kitchenHistoryDeliveryPeriod, setKitchenHistoryDeliveryPeriod] = useState<'all' | SupplyDeliveryPeriod>('all')
@@ -136,10 +137,6 @@ export function KitchenPage({ user }: Props) {
   }, [])
 
   async function changeStatus(targets: SupplyRequest[], status: SupplyRequestStatus) {
-    if (status === 'cancelled') {
-      const names = targets.map((item) => `${item.productName} (${formatQuantity(item.quantity)} ${item.unit})`).join('\n')
-      if (!window.confirm(`${lang === 'en' ? 'Cancel' : 'Hủy'} ${targets.length} ${lang === 'en' ? 'item(s)' : 'món'} · ${branchName(targets[0].branchId)}?\n${names}`)) return
-    }
     const ids = targets.map((item) => item.id)
     setBusyIds(ids)
     try {
@@ -240,7 +237,7 @@ export function KitchenPage({ user }: Props) {
           savingLabel={tx.kitchenSaving}
           cancelLabel={cancelLabel}
           onNext={(request) => void changeStatus(request, 'acknowledged')}
-          onCancel={(request) => void changeStatus(request, 'cancelled')}
+          onCancel={(items, wholeOrder) => setCancelTarget({ items, wholeOrder })}
         />
         <KitchenColumn
           title={tx.kitchenInProgress}
@@ -253,7 +250,7 @@ export function KitchenPage({ user }: Props) {
           savingLabel={tx.kitchenSaving}
           cancelLabel={cancelLabel}
           onNext={(request) => void changeStatus(request, 'fulfilled')}
-          onCancel={(request) => void changeStatus(request, 'cancelled')}
+          onCancel={(items, wholeOrder) => setCancelTarget({ items, wholeOrder })}
         />
         {historyOpen && <KitchenColumn
           title={tx.kitchenCompleted}
@@ -272,6 +269,15 @@ export function KitchenPage({ user }: Props) {
           savingLabel={tx.kitchenSaving}
         />}
       </section>
+
+      {cancelTarget && <CancelDialog
+        target={cancelTarget}
+        onClose={() => setCancelTarget(null)}
+        onConfirm={() => {
+          setCancelTarget(null)
+          void changeStatus(cancelTarget.items, 'cancelled')
+        }}
+      />}
 
       <section className="kitchen-history-section">
         <button type="button" className="mini-button ghost" aria-expanded={historyOpen}
@@ -347,6 +353,34 @@ export function KitchenPage({ user }: Props) {
   )
 }
 
+interface CancelTarget {
+  items: SupplyRequest[]
+  wholeOrder: boolean
+}
+
+function CancelDialog({ target, onClose, onConfirm }: { target: CancelTarget; onClose: () => void; onConfirm: () => void }) {
+  const en = useLang() === 'en'
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal() }, [])
+  const { items, wholeOrder } = target
+  return (
+    <dialog ref={ref} className="kt-dialog" aria-labelledby="kt-dialog-title" onClose={onClose}
+      onClick={(event) => { if (event.target === ref.current) onClose() }}>
+      <div>
+        <h2 id="kt-dialog-title">{wholeOrder ? (en ? 'Cancel this order?' : 'Hủy đơn này?') : (en ? 'Cancel this item?' : 'Hủy món này?')}</h2>
+        <p><b>{branchName(items[0].branchId)}</b>{en ? 'Order' : 'Mã đơn'} {supplyRequestCode(items[0])}</p>
+        <ul>
+          {items.map((item) => <li key={item.id}><span>{item.productName}</span><b>{formatQuantity(item.quantity)} {item.unit}</b></li>)}
+        </ul>
+        <footer>
+          <button type="button" autoFocus onClick={onClose}>{en ? 'Keep it' : 'Không hủy'}</button>
+          <button type="button" className="danger" onClick={onConfirm}>{wholeOrder ? (en ? 'Cancel order' : 'Hủy đơn') : (en ? 'Cancel item' : 'Hủy món')}</button>
+        </footer>
+      </div>
+    </dialog>
+  )
+}
+
 function KitchenColumn({
   title,
   emptyText,
@@ -371,7 +405,7 @@ function KitchenColumn({
   savingLabel: string
   cancelLabel?: string
   onNext?: (request: SupplyRequest[]) => void
-  onCancel?: (request: SupplyRequest[]) => void
+  onCancel?: (request: SupplyRequest[], wholeOrder: boolean) => void
 }) {
   const lang = useLang()
   const en = lang === 'en'
@@ -413,7 +447,7 @@ function KitchenColumn({
                       {order.items.length > 1 && onNext && onCancel && (
                         <div className="kt-item-actions">
                           <button type="button" disabled={busy} aria-label={`${nextLabel}: ${item.productName}`} onClick={() => onNext([item])}>{item.status === 'pending' ? (en ? 'Confirm item' : 'Xác nhận món') : (en ? 'Item sent' : 'Đã gửi món')}</button>
-                          <button type="button" className="cancel" disabled={busy} aria-label={`${cancelLabel}: ${item.productName}`} onClick={() => onCancel([item])}>{en ? 'Cancel item' : 'Hủy món'}</button>
+                          <button type="button" className="cancel" disabled={busy} aria-label={`${cancelLabel}: ${item.productName}`} onClick={() => onCancel([item], false)}>{en ? 'Cancel item' : 'Hủy món'}</button>
                         </div>
                       )}
                     </li>
@@ -424,7 +458,7 @@ function KitchenColumn({
                     <button type="button" className="kt-next" disabled={busy} onClick={() => onNext(order.items)}>
                       {busy ? savingLabel : order.items.length > 1 ? `${nextLabel} (${order.items.length} ${en ? 'items' : 'món'})` : nextLabel}
                     </button>
-                    <button type="button" className="kt-cancel" disabled={busy} onClick={() => onCancel(order.items)}>{cancelLabel}</button>
+                    <button type="button" className="kt-cancel" disabled={busy} onClick={() => onCancel(order.items, true)}>{cancelLabel}</button>
                   </footer>
                 )}
               </article>
