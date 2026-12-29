@@ -43,7 +43,7 @@ const requestsSection = sourceBetween(
 )
 assert.ok(requestsSection, 'Không tìm thấy mục ĐẶT HÀNG trong trang Quản trị.')
 assert.match(requestsSection, /admin-readonly-note/, 'Mục đặt hàng của admin thiếu ghi chú chỉ đọc.')
-assert.match(requestsSection, /user\.role === 'admin' && orderFormOpen && \(\s*<AdminOrderForm/, 'Form tạo đơn phải chỉ dành cho admin.')
+assert.match(requestsSection, /user\.role === 'admin' && \([\s\S]*<AdminOrderForm[\s\S]*ownSupplyOrders\.map[\s\S]*user\.role !== 'admin' && \(/, 'Admin chỉ có form tạo đơn và đơn của mình; danh sách mọi đơn dành cho SUP MT.')
 for (const forbidden of ['updateSupplyRequestStatus', 'deleteSupplyRequest']) {
   assert.ok(
     !requestsSection.includes(forbidden),

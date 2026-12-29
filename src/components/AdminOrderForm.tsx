@@ -10,7 +10,7 @@ interface Props {
   branches: Pick<Branch, 'id' | 'name'>[]
   initialBranchId?: string
   onSent: (message: string) => void
-  onClose: () => void
+  onReset: () => void
 }
 
 interface DraftLine { id: string; productName: string; quantity: string; unit: string; note: string; hint: string }
@@ -23,7 +23,7 @@ const emptyDraft = (): Draft => ({ date: localDateKey(), period: 'morning', line
 const filledLines = (draft?: Draft) => (draft?.lines || []).filter((line) => line.productName.trim() || line.quantity)
 
 /** Admin lập đơn riêng cho từng chi nhánh rồi gửi tất cả trong một lần. */
-export function AdminOrderForm({ user, branches, initialBranchId = '', onSent, onClose }: Props) {
+export function AdminOrderForm({ user, branches, initialBranchId = '', onSent, onReset }: Props) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const [activeId, setActiveId] = useState(initialBranchId)
   const [busy, setBusy] = useState(false)
@@ -103,9 +103,9 @@ export function AdminOrderForm({ user, branches, initialBranchId = '', onSent, o
     }
   }
 
-  function close() {
-    if (filled.length && !window.confirm('Đóng và bỏ các đơn đang nhập?')) return
-    onClose()
+  function reset() {
+    if (filled.length && !window.confirm('Xóa hết các đơn đang nhập để làm lại?')) return
+    onReset()
   }
 
   return (
@@ -178,7 +178,7 @@ export function AdminOrderForm({ user, branches, initialBranchId = '', onSent, o
         {error && <p className="admin-order-error" role="alert">{error}</p>}
         <div className="supply-modal-actions orders-actions">
           <button type="button" className="secondary-button" disabled={busy} onClick={() => updateDraft({ lines: [...draft.lines, emptyLine()] })}>+ Thêm món</button>
-          <button type="button" className="secondary-button" disabled={busy} onClick={close}>Đóng</button>
+          <button type="button" className="secondary-button" disabled={busy} onClick={reset}>Làm lại</button>
           <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Đang gửi…' : filled.length > 1 ? `Gửi ${filled.length} đơn` : 'Gửi đơn'}</button>
         </div>
       </form>

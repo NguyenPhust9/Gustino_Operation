@@ -63,7 +63,7 @@ import { fetchSalesReceiptsRange, type SalesReceipt } from '../lib/salesReceipts
 import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { emailToUsername, validateUsername } from '../lib/authIdentity'
 import { AdminOrderForm } from '../components/AdminOrderForm'
-import { fetchSupplyRequests, formatSupplyRequestDelivery, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
+import { fetchSupplyRequests, groupSupplyOrders, formatSupplyRequestDelivery, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
 import { fetchActiveUsers } from '../lib/activeUsers'
 import { AttendanceAdjustmentArchive } from '../components/AttendanceAdjustmentArchive'
 import { AttendancePage } from './AttendancePage'
@@ -481,7 +481,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   })
   const [employeeCrmSaving, setEmployeeCrmSaving] = useState(false)
   const [temporaryCredential, setTemporaryCredential] = useState<{ username: string; password: string } | null>(null)
-  const [orderFormOpen, setOrderFormOpen] = useState(false)
+  const [orderFormKey, setOrderFormKey] = useState(0)
   const [supplyStatusFilter, setSupplyStatusFilter] = useState<'all' | SupplyRequestStatus>('all')
   const [inventoryDetailBranchId, setInventoryDetailBranchId] = useState('')
   // Màn Quản trị › Kho: trước đây đổ THẲNG mọi SKU, mọi ca và mọi phiếu trong kỳ
@@ -1675,6 +1675,9 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
     fulfilled: rangeSupplyRequests.filter((req) => req.status === 'fulfilled').length,
     cancelled: rangeSupplyRequests.filter((req) => req.status === 'cancelled').length,
   }
+  // Trang Đơn hàng của admin chỉ hiện đơn do chính admin gửi, không theo bộ lọc ngày/chi nhánh.
+  const ownSupplyOrders = groupSupplyOrders(supplyRequests.filter((req) => req.requestedBy === user.id))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 20)
   const filteredSupplyRequests = rangeSupplyRequests.filter((req) =>
     supplyStatusFilter === 'all' || req.status === supplyStatusFilter)
   // Gom theo chính branchId có trong dữ liệu (không lấy từ danh sách chi nhánh) để đơn của
@@ -3548,14 +3551,44 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
           )}
 
           {/* ===== ĐẶT HÀNG ===== */}
-          {activeSection === 'requests' && (
+          {activeSection === 'requests' && user.role === 'admin' && (
+            <section className="erp-workspace-panel admin-requests-workspace">
+              <div className="section-title"><h2>Đặt hàng cho chi nhánh</h2></div>
+              <AdminOrderForm
+                key={orderFormKey}
+                user={user}
+                branches={visibleBranches.filter((branch) => branch.id !== 'central-kitchen')}
+                initialBranchId={branchId}
+                onReset={() => setOrderFormKey((key) => key + 1)}
+                onSent={(message) => { setOrderFormKey((key) => key + 1); setFeedback(message); void refresh(false) }}
+              />
+              <div className="admin-own-orders">
+                <h3>Đơn bạn đã gửi</h3>
+                {ownSupplyOrders.map((order) => (
+                  <article key={order.key}>
+                    <header>
+                      <strong>{branchName(order.branchId) || order.branchId}</strong>
+                      <small>Gửi {formatDate(localDateKey(new Date(order.createdAt)))} · Nhận {formatSupplyRequestDelivery(order)}</small>
+                    </header>
+                    <ul>
+                      {order.items.map((item) => (
+                        <li key={item.id}>
+                          <span>{item.productName} · <b>{formatNumber(item.quantity)} {item.unit}</b>{item.note && <small> {item.note}</small>}</span>
+                          <span className={`supply-status-badge ${item.status}`}>{supplyStatusLabel(item.status)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+                ))}
+                {!ownSupplyOrders.length && <p className="empty-copy">Bạn chưa gửi đơn nào.</p>}
+              </div>
+            </section>
+          )}
+          {activeSection === 'requests' && user.role !== 'admin' && (
             <section className="erp-workspace-panel admin-requests-workspace">
               <div className="section-title">
                 <div><span className="eyebrow dark">YÊU CẦU NHẬP HÀNG</span><h2>Đơn đặt hàng từ các chi nhánh</h2></div>
                 <div className="section-actions">
-                  {user.role === 'admin' && !orderFormOpen && (
-                    <button type="button" className="primary-button" onClick={() => setOrderFormOpen(true)}>+ Tạo đơn</button>
-                  )}
                   <button
                     type="button"
                     className="secondary-button"
@@ -3570,15 +3603,6 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   <span className="date-chip">{pendingRequests} chờ duyệt</span>
                 </div>
               </div>
-              {user.role === 'admin' && orderFormOpen && (
-                <AdminOrderForm
-                  user={user}
-                  branches={visibleBranches.filter((branch) => branch.id !== 'central-kitchen')}
-                  initialBranchId={branchId}
-                  onClose={() => setOrderFormOpen(false)}
-                  onSent={(message) => { setOrderFormOpen(false); setFeedback(message); void refresh(false) }}
-                />
-              )}
               <p className="admin-readonly-note">Đơn do ca trưởng hoặc Admin gửi. Trạng thái đơn do bếp cập nhật, không đổi tại màn này.</p>
               {/* Lọc theo chi nhánh và khoảng ngày dùng chung thanh lọc ở đầu trang Quản trị.
                   Tab dưới đây lọc thêm theo trạng thái; danh sách và Excel dùng CHUNG một tập đã lọc. */}
