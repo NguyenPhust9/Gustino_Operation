@@ -14,7 +14,7 @@ const [
   readFile(new URL('../src/pages/LoginPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/lib/attendance.ts', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/SalesPage.tsx', import.meta.url), 'utf8'),
-  readFile(new URL('../src/pages/OrdersPage.tsx', import.meta.url), 'utf8'),
+  Promise.all(['pages/OrdersPage.tsx', 'components/AdminOrders.tsx'].map((path) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8'))).then((parts) => parts.join('\n')),
   readFile(new URL('../src/pages/KitchenPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/InventoryPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/AdminPage.tsx', import.meta.url), 'utf8'),
@@ -34,10 +34,9 @@ requireMatch(sales, /receipt\.createdBy === user\.id \|\| receipt\.sellerId === 
 requireMatch(sales, /isOwn && receipt\.businessDate === today/, 'Nhân viên chưa bị giới hạn xóa hóa đơn trong ngày hiện tại.')
 requireMatch(sales, /window\.confirm\(`Xóa hóa đơn/, 'Xóa hóa đơn thiếu bước xác nhận.')
 
-requireMatch(orders, /Number\.isFinite\(line\.quantity\) && line\.quantity > 0/, 'Nút gửi đặt hàng chưa loại số lượng không hợp lệ.')
-requireMatch(orders, /window\.confirm\(`Hủy đơn/, 'Hủy đơn đặt hàng thiếu bước xác nhận.')
-requireMatch(orders, /window\.confirm\(`Xóa vĩnh viễn đơn/, 'Xóa đơn đặt hàng thiếu bước xác nhận vĩnh viễn.')
-requireMatch(orders, /request\.status === 'pending' \|\| request\.status === 'acknowledged'/, 'UI đang cho hủy đơn ngoài hai trạng thái đang xử lý.')
+requireMatch(orders, /!\(Number\(line\.quantity\) > 0\)/, 'Nút gửi đặt hàng chưa loại số lượng không hợp lệ.')
+requireMatch(orders, /<CancelOrderDialog/, 'Hủy đơn đặt hàng thiếu bước xác nhận.')
+requireMatch(orders, /order\.items\.filter\(canCancelSupplyRequest\)/, 'UI đang cho hủy đơn ngoài hai trạng thái đang xử lý.')
 
 requireMatch(kitchen, /onNext=\{\(request\) => void changeStatus\(request, 'acknowledged'\)\}/, 'Nút bếp nhận đơn không chuyển pending → acknowledged.')
 requireMatch(kitchen, /onNext=\{\(request\) => void changeStatus\(request, 'fulfilled'\)\}/, 'Nút bếp hoàn thành không chuyển acknowledged → fulfilled.')

@@ -134,6 +134,8 @@ try {
   await dialog.getByText('Túi giấy QA').waitFor()
   await page.screenshot({ path: join(out, '3-detail.png') })
   await dialog.getByRole('button', { name: 'Hủy đơn' }).click()
+  await dialog.getByText('Hủy đơn này?').waitFor()
+  await dialog.getByRole('button', { name: 'Hủy đơn' }).click()
   await page.getByText(`Đã hủy đơn ${today}-002`).waitFor()
   await rows.filter({ hasText: 'Gold Coast' }).getByText('Đã hủy').waitFor()
   assert.deepEqual((await mine()).map((item) => `${item.branchId}:${item.status}`).sort(), ['gold-coast:cancelled', 'gold-coast:cancelled', 'lotte-2310:pending'])

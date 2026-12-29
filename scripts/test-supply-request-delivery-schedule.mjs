@@ -4,7 +4,7 @@ const [migration, schema, supply, orders, today, kitchen, i18n, lan] = await Pro
   readFile(new URL('../supabase/migrations/20260717_supply_request_delivery_schedule.sql', import.meta.url), 'utf8').catch(() => ''),
   readFile(new URL('../supabase/schema.sql', import.meta.url), 'utf8'),
   readFile(new URL('../src/lib/supplyRequests.ts', import.meta.url), 'utf8'),
-  readFile(new URL('../src/pages/OrdersPage.tsx', import.meta.url), 'utf8'),
+  Promise.all(['pages/OrdersPage.tsx', 'components/AdminOrders.tsx'].map((path) => readFile(new URL(`../src/${path}`, import.meta.url), 'utf8'))).then((parts) => parts.join('\n')),
   readFile(new URL('../src/pages/TodayPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/pages/KitchenPage.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/lib/i18n.ts', import.meta.url), 'utf8'),

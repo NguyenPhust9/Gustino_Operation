@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import './AdminOrders.css'
+import { CancelOrderDialog } from './CancelOrderDialog'
 import { getProducts } from '../lib/constants'
 import { localDateKey } from '../lib/dates'
 import { fetchConfiguredProducts } from '../lib/products'
@@ -9,12 +10,13 @@ import {
 } from '../lib/supplyRequests'
 import type { AppUser, Branch, Product } from '../types'
 
-type QuickRange = 'today' | 'month' | 'previousMonth'
+export type QuickRange = 'today' | 'month' | 'previousMonth'
 
 interface Props {
   user: AppUser
   branches: Pick<Branch, 'id' | 'name'>[]
-  /** Đơn của mọi chi nhánh; trang này chỉ hiện đơn do chính admin gửi. */
+  /** Ca trưởng: khóa cứng một chi nhánh, thấy mọi đơn của chi nhánh đó. Bỏ trống là admin: chọn chi nhánh, chỉ thấy đơn mình gửi. */
+  lockedBranch?: Pick<Branch, 'id' | 'name'>
   requests: SupplyRequest[]
   branchName: (id?: string) => string
   branchId: string
@@ -44,21 +46,19 @@ const formatDay = (value?: string) => value ? value.split('-').reverse().join('/
 const periodLabel = (period?: SupplyDeliveryPeriod) => PERIODS.find(([id]) => id === period)?.[1] || '—'
 const sumQuantity = (items: Array<{ quantity: number | string }>) => items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
 
-/** Mã ngắn lấy từ mã có sẵn của món trong hệ thống nên không đổi khi có đơn mới. */
-
 /** Cả đơn hiện theo món chậm nhất; chỉ hiện "Đã hủy" khi mọi món đều bị hủy. */
 function orderStatus(order: SupplyOrder): SupplyRequestStatus {
   return (['pending', 'acknowledged', 'fulfilled'] as const).find((status) => order.items.some((item) => item.status === status)) || 'cancelled'
 }
 
-// Đơn của admin không qua bước duyệt: gửi là bếp thấy, bếp xác nhận rồi báo làm xong.
+// Đơn không qua bước duyệt: gửi là bếp thấy, bếp xác nhận rồi báo làm xong.
 function statusLabel(status: SupplyRequestStatus) {
   return status === 'pending' ? 'Đã gửi bếp' : status === 'acknowledged' ? 'Bếp đã xác nhận' : status === 'fulfilled' ? 'Bếp đã làm xong' : 'Đã hủy'
 }
 
-/** Trang Đặt hàng của admin: tạo đơn cho từng chi nhánh, xem trước và lịch sử đơn đã gửi. */
+/** Trang Đặt hàng: tạo đơn, xem trước và lịch sử đơn đã gửi. Admin chọn chi nhánh, ca trưởng chỉ đặt cho chi nhánh mình. */
 export function AdminOrders(props: Props) {
-  const { user, branches, requests, branchName, branchId, from, to } = props
+  const { user, branches, requests, branchName, branchId, from, to, lockedBranch } = props
   const [date, setDate] = useState(() => localDateKey())
   const [period, setPeriod] = useState<SupplyDeliveryPeriod>('morning')
   const [lines, setLines] = useState(() => [emptyLine()])
@@ -66,6 +66,7 @@ export function AdminOrders(props: Props) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [detailKey, setDetailKey] = useState('')
+  const [cancelling, setCancelling] = useState<SupplyOrder | null>(null)
   const [visibleCount, setVisibleCount] = useState(HISTORY_STEP)
   const [productTick, setProductTick] = useState(0)
   const formRef = useRef<HTMLFormElement>(null)
@@ -78,14 +79,17 @@ export function AdminOrders(props: Props) {
     return PRODUCT_GROUPS.flatMap(([category]) => active.filter((product) => product.category === category))
       .filter((product) => !seen.has(product.name) && Boolean(seen.add(product.name)))
   }, [productTick])
-  const branch = branches.find((item) => item.id === branchId)
+  const branch = lockedBranch || branches.find((item) => item.id === branchId)
+  const lockedBranchId = lockedBranch?.id
   const filled = lines.filter(hasContent)
-  const history = useMemo(() => groupSupplyOrders(requests.filter((request) => request.requestedBy === user.id))
+  const history = useMemo(() => groupSupplyOrders(lockedBranchId
+    ? requests.filter((request) => request.branchId === lockedBranchId)
+    : requests.filter((request) => request.requestedBy === user.id))
     .filter((order) => {
       const created = localDateKey(new Date(order.createdAt))
       return created >= from && created <= to
     })
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [requests, user.id, from, to])
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [requests, user.id, lockedBranchId, from, to])
   const detail = history.find((order) => order.key === detailKey)
 
   useEffect(() => {
@@ -159,8 +163,6 @@ export function AdminOrders(props: Props) {
     const items = order.items.filter(canCancelSupplyRequest)
     if (busy || !items.length) return
     const name = branchName(order.branchId)
-    const accepted = items.some((item) => item.status === 'acknowledged')
-    if (!window.confirm(`Hủy đơn ${order.code} của ${name}?${accepted ? '\nBếp đã xác nhận đơn này, hãy báo bếp biết.' : ''}`)) return
     setBusy(true)
     setError('')
     setNotice('')
@@ -182,10 +184,10 @@ export function AdminOrders(props: Props) {
     <div className="admin-orders">
       <div className="ao-card ao-filter">
         <label><span><Icon name="store" />Chi nhánh</span>
-          <select ref={branchRef} value={branch ? branchId : ''} onChange={(event) => { setError(''); props.onBranchChange(event.target.value) }}>
+          {lockedBranch ? <b className="ao-locked">{lockedBranch.name}</b> : <select ref={branchRef} value={branch ? branchId : ''} onChange={(event) => { setError(''); props.onBranchChange(event.target.value) }}>
             <option value="">Chọn chi nhánh</option>
             {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
+          </select>}
         </label>
         <label><span><Icon name="calendar" />Từ ngày</span><input type="date" value={from} max={to} onChange={(event) => event.target.value && props.onFromChange(event.target.value)} /></label>
         <label><span><Icon name="calendar" />Đến ngày</span><input type="date" value={to} min={from} onChange={(event) => event.target.value && props.onToChange(event.target.value)} /></label>
@@ -269,14 +271,14 @@ export function AdminOrders(props: Props) {
       <section className="ao-card ao-history" aria-label="Lịch sử đơn hàng">
         <h2><Icon name="file" />Lịch sử đơn hàng</h2>
         <table>
-          <thead><tr><th>Mã đơn</th><th>Chi nhánh</th><th>Ngày nhận</th><th>Buổi nhận</th><th className="num">Số món</th><th className="num">Tổng số lượng</th><th>Trạng thái</th><th>Ngày tạo</th><th className="num">Thao tác</th></tr></thead>
+          <thead><tr><th>Mã đơn</th><th>{lockedBranch ? 'Người đặt' : 'Chi nhánh'}</th><th>Ngày nhận</th><th>Buổi nhận</th><th className="num">Số món</th><th className="num">Tổng số lượng</th><th>Trạng thái</th><th>Ngày tạo</th><th className="num">Thao tác</th></tr></thead>
           <tbody>
             {history.slice(0, visibleCount).map((order) => {
               const status = orderStatus(order)
               return (
                 <tr key={order.key}>
                   <td data-label="Mã đơn"><b>{order.code}</b></td>
-                  <td data-label="Chi nhánh">{branchName(order.branchId)}</td>
+                  <td data-label={lockedBranch ? 'Người đặt' : 'Chi nhánh'}>{lockedBranch ? order.requestedByName : branchName(order.branchId)}</td>
                   <td data-label="Ngày nhận">{formatDay(order.requestedDeliveryDate)}</td>
                   <td data-label="Buổi nhận">{periodLabel(order.requestedDeliveryPeriod)}</td>
                   <td data-label="Số món" className="num">{order.items.length}</td>
@@ -290,13 +292,21 @@ export function AdminOrders(props: Props) {
                 </tr>
               )
             })}
-            {!history.length && <tr><td colSpan={9} className="ao-empty">Bạn chưa gửi đơn nào trong khoảng ngày này.</td></tr>}
+            {!history.length && <tr><td colSpan={9} className="ao-empty">{lockedBranch ? 'Chưa có đơn nào trong khoảng ngày này.' : 'Bạn chưa gửi đơn nào trong khoảng ngày này.'}</td></tr>}
           </tbody>
         </table>
         {history.length > visibleCount && <button type="button" className="ao-button ao-more" onClick={() => setVisibleCount((count) => count + HISTORY_STEP)}>Xem thêm {Math.min(HISTORY_STEP, history.length - visibleCount)} đơn</button>}
       </section>
 
-      {detail && <OrderDetail order={detail} busy={busy} branch={branchName(detail.branchId)} onClose={() => setDetailKey('')} onCopy={() => copyOrder(detail)} onCancel={() => void cancelOrder(detail)} />}
+      {detail && <OrderDetail order={detail} busy={busy} branch={branchName(detail.branchId)} onClose={() => setDetailKey('')} onCopy={() => copyOrder(detail)} onCancel={() => { setCancelling(detail); setDetailKey('') }} />}
+      {cancelling && <CancelOrderDialog
+        branch={branchName(cancelling.branchId)}
+        code={cancelling.code}
+        items={cancelling.items.filter(canCancelSupplyRequest)}
+        note={cancelling.items.some((item) => item.status === 'acknowledged') ? 'Bếp đã xác nhận đơn này, hãy báo bếp biết.' : undefined}
+        onClose={() => setCancelling(null)}
+        onConfirm={() => { setCancelling(null); void cancelOrder(cancelling) }}
+      />}
     </div>
   )
 }
@@ -307,7 +317,7 @@ function OrderDetail({ order, branch, busy, onClose, onCopy, onCancel }: { order
   return (
     <dialog ref={ref} className="admin-orders ao-dialog" aria-labelledby="ao-dialog-title" onClose={onClose}>
       <h2 id="ao-dialog-title">Đơn {order.code}</h2>
-      <p>{branch} · Nhận {formatDay(order.requestedDeliveryDate)}, buổi {periodLabel(order.requestedDeliveryPeriod).toLowerCase()} · Tạo {formatCreated(order.createdAt)}</p>
+      <p>{branch} · Nhận {formatDay(order.requestedDeliveryDate)}, buổi {periodLabel(order.requestedDeliveryPeriod).toLowerCase()} · {order.requestedByName} đặt {formatCreated(order.createdAt)}</p>
       <ul>
         {order.items.map((item) => (
           <li key={item.id}><span>{item.productName} · <b>{formatQuantity(item.quantity)} {item.unit}</b>{item.note && <small>{item.note}</small>}</span><span className={`ao-status ${item.status}`}>{statusLabel(item.status)}</span></li>

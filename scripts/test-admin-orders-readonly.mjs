@@ -46,7 +46,7 @@ assert.ok(requestsSection, 'Không tìm thấy mục ĐẶT HÀNG trong trang Qu
 assert.match(requestsSection, /admin-readonly-note/, 'Mục đặt hàng của admin thiếu ghi chú chỉ đọc.')
 assert.match(admin, /const adminOrdering = activeSection === 'requests' && user\.role === 'admin'/, 'Trang tạo đơn phải chỉ dành cho admin.')
 assert.match(requestsSection, /\{adminOrdering && \(\s*<AdminOrders[\s\S]*user\.role !== 'admin' && \(/, 'Danh sách mọi đơn chỉ dành cho SUP MT.')
-assert.match(adminOrders, /requests\.filter\(\(request\) => request\.requestedBy === user\.id\)/, 'Admin chỉ xem đơn do mình gửi.')
+assert.match(adminOrders, /: requests\.filter\(\(request\) => request\.requestedBy === user\.id\)/, 'Admin chỉ xem đơn do mình gửi.')
 for (const forbidden of ['updateSupplyRequestStatus', 'deleteSupplyRequest']) {
   assert.ok(
     !requestsSection.includes(forbidden),
@@ -91,7 +91,7 @@ assert.match(
 )
 
 // 7. Trang đặt hàng của chi nhánh vẫn giữ nguyên khả năng lập phiếu cho ca trưởng.
-assert.match(orders, /createSupplyRequests/, 'Ca trưởng phải còn gửi được yêu cầu đặt hàng.')
+assert.match(orders, /<AdminOrders[\s\S]*lockedBranch=\{\{ id: user\.branchId/, 'Ca trưởng chỉ đặt được cho chi nhánh của mình.')
 assert.ok(
   !/user\.role\s*===\s*'admin'/.test(orders),
   'Trang đặt hàng của chi nhánh không nên còn nhánh riêng cho admin.',

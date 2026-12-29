@@ -1,4 +1,5 @@
 ﻿import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CancelOrderDialog } from '../components/CancelOrderDialog'
 import { branchName as configuredBranchName, useConfiguredBranches } from '../lib/branches'
 import { T, useLang } from '../lib/i18n'
 import { supabase, uniqueChannelName } from '../lib/supabase'
@@ -270,7 +271,9 @@ export function KitchenPage({ user }: Props) {
         />}
       </section>
 
-      {cancelItems && <CancelDialog
+      {cancelItems && <CancelOrderDialog
+        branch={branchName(cancelItems[0].branchId)}
+        code={supplyRequestCode(cancelItems[0])}
         items={cancelItems}
         onClose={() => setCancelItems(null)}
         onConfirm={() => {
@@ -350,28 +353,6 @@ export function KitchenPage({ user }: Props) {
         </>}
       </section>
     </div>
-  )
-}
-
-function CancelDialog({ items, onClose, onConfirm }: { items: SupplyRequest[]; onClose: () => void; onConfirm: () => void }) {
-  const en = useLang() === 'en'
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal() }, [])
-  return (
-    <dialog ref={ref} className="kt-dialog" aria-labelledby="kt-dialog-title" onClose={onClose}
-      onClick={(event) => { if (event.target === ref.current) onClose() }}>
-      <div>
-        <h2 id="kt-dialog-title">{en ? 'Cancel this order?' : 'Hủy đơn này?'}</h2>
-        <p><b>{branchName(items[0].branchId)}</b>{en ? 'Order' : 'Mã đơn'} {supplyRequestCode(items[0])}</p>
-        <ul>
-          {items.map((item) => <li key={item.id}><span>{item.productName}</span><b>{formatQuantity(item.quantity)} {item.unit}</b></li>)}
-        </ul>
-        <footer>
-          <button type="button" autoFocus onClick={onClose}>{en ? 'Keep it' : 'Không hủy'}</button>
-          <button type="button" className="danger" onClick={onConfirm}>{en ? 'Cancel order' : 'Hủy đơn'}</button>
-        </footer>
-      </div>
-    </dialog>
   )
 }
 

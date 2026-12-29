@@ -14,8 +14,7 @@ assert.match(realtimeEffect, /document\.addEventListener\('visibilitychange', re
 assert.match(realtimeEffect, /table: 'sales_receipts'/, 'Dashboard vẫn thiếu subscription hóa đơn doanh thu.')
 assert.match(realtimeEffect, /table: 'report_snapshots'/, 'Dashboard vẫn thiếu subscription snapshot báo cáo.')
 
-assert.match(orders, /className="supply-request-list compact"/, 'Danh sách đơn mobile không dùng selector compact được bảo vệ.')
-assert.match(orders, /className="supply-request-tail"/, 'Danh sách đơn thiếu vùng trạng thái\/thao tác để chuyển xuống hàng riêng.')
+assert.match(orders, /<AdminOrders/, 'Trang đặt hàng ca trưởng phải dùng chung danh sách đơn với admin (có bố cục mobile riêng).')
 const mobileOrdersCss = sourceBetween(styles, '@media (max-width: 720px) {\n  .orders-page .supply-request-list.compact', '@media (max-width: 380px)')
 assert.match(mobileOrdersCss, /grid-template-columns:\s*26px minmax\(0, 1fr\)/, 'Đơn mobile vẫn giữ ba cột làm nội dung bị ép thành chữ dọc.')
 assert.match(mobileOrdersCss, /\.supply-request-tail[\s\S]*?grid-column:\s*1 \/ -1/, 'Trạng thái\/nút đơn mobile chưa xuống một hàng đủ rộng.')

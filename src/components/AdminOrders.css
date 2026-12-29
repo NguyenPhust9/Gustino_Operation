@@ -1,4 +1,4 @@
-/* Trang Đặt hàng của admin. Mọi selector nằm trong .admin-orders để không ảnh hưởng trang khác. */
+/* Trang Đặt hàng của admin và ca trưởng. Mọi selector nằm trong .admin-orders để không ảnh hưởng trang khác. */
 .admin-orders { --ao-green: #3a8400; --ao-soft: #e4f2dc; --ao-line: #dfe5dd; display: grid; gap: 18px; padding: 16px 20px 24px; color: #14201a; font-size: 14px; }
 .admin-orders svg { flex: none; width: 18px; height: 18px; }
 .admin-orders h2 { display: flex; align-items: center; gap: 10px; margin: 0; color: #14201a; font-size: 19px; font-weight: 800; }
@@ -79,6 +79,13 @@
 .admin-orders.ao-dialog p { margin: 8px 0 0; color: #5f6b63; line-height: 1.5; }
 .admin-orders.ao-dialog ul { margin: 14px 0 18px; padding: 0; list-style: none; }
 .admin-orders.ao-dialog li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid #ebefe9; }
+
+/* Ca trưởng: chi nhánh cố định, trang đã có lề sẵn */
+.orders-page .admin-orders:not(.ao-dialog) { padding: 0; }
+.orders-page .ao-columns { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+@media (max-width: 1439px) { .orders-page .ao-columns { grid-template-columns: minmax(0, 1fr); } }
+.admin-orders .ao-locked { display: flex; align-items: center; min-height: 42px; padding: 0 12px; border-radius: 9px; background: #f1f9ec; font-size: 14px; }
+.orders-export { position: fixed; top: 0; left: -12000px; width: 1080px; }
 
 /* Tiêu đề trang trên thanh đầu */
 .crm-header-title.with-icon strong { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 800; }

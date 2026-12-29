@@ -66,7 +66,7 @@ assert.doesNotMatch(styles, /\.inventory-count-poster\s*\{[^}]*height:\s*1920px/
 assert.match(styles, /\.inventory-count-poster\s*\{[^}]*border-top:\s*14px solid/s)
 assert.match(styles, /\.inventory-count-poster-row\.head\s*\{[^}]*background:\s*#3a3631/s)
 
-assert.match(orders, /order-entry-table/)
+assert.match(orders, /<AdminOrders/)
 assert.match(orders, /order-report-sheet-export/)
 assert.match(orders, /image\/png/)
 assert.match(orders, /width:\s*1080/)
