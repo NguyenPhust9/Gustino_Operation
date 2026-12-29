@@ -20,17 +20,15 @@
 .kt-order header .kt-code { color: #172b42; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .kt-order header .kt-delivery { margin: 0; color: #172b42; font-size: 14px; }
 .kt-order header .kt-delivery.late { color: #a62b2b; }
-.kt-order ul { margin: 0; padding: 0; list-style: none; }
-.kt-order li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding: 12px 16px; }
-.kt-order li + li { border-top: 1px solid #e3e8ee; }
-.kt-name { color: #172b42; font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
-.kt-order li b { color: #172b42; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kt-order ul { margin: 12px 16px 0; padding: 4px 16px; border-radius: 12px; background: #f4f6f3; list-style: none; }
+.kt-order li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding: 10px 0; }
+.kt-order li + li { border-top: 1px solid #e0e5de; }
+.kt-name { color: #172b42; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
+.kt-order li b { color: #172b42; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .kt-order li b i { color: #57677a; font-size: 14px; font-style: normal; font-weight: 500; }
 .kt-order li em { grid-column: 1 / -1; padding: 8px 12px; border-radius: 8px; background: #fff6dc; color: #6b4c08; font-size: 14px; font-style: normal; overflow-wrap: anywhere; }
-.kt-item-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-left: -8px; }
-.kt-item-actions button { min-height: 40px; padding: 4px 8px; border: 0; background: transparent; color: #3c5a78; font-size: 13px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; box-shadow: none; }
-.kt-item-actions button.cancel { color: #a62b2b; }
-.kt-order footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px 16px; border-top: 1px solid #e3e8ee; }
+.kt-order ul:last-child { margin-bottom: 16px; }
+.kt-order footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 12px 16px 16px; }
 .kt-order footer button { min-height: 48px; padding: 8px 16px; border-radius: 8px; font-size: 15px; font-weight: 600; box-shadow: none; }
 .kt-next { border: 1px solid #257a2b; background: #257a2b; color: #fff; }
 .kt-cancel { border: 1px solid #e2bcbc; background: #fff; color: #a62b2b; }

@@ -36,7 +36,7 @@ export function KitchenPage({ user }: Props) {
   const [loading, setLoading] = useState(true)
   const [feedback, setFeedback] = useState('')
   const [busyIds, setBusyIds] = useState<string[]>([])
-  const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null)
+  const [cancelItems, setCancelItems] = useState<SupplyRequest[] | null>(null)
   const [kitchenHistoryStatus, setKitchenHistoryStatus] = useState<'all' | SupplyRequestStatus>('all')
   const [kitchenHistoryDeliveryDate, setKitchenHistoryDeliveryDate] = useState('')
   const [kitchenHistoryDeliveryPeriod, setKitchenHistoryDeliveryPeriod] = useState<'all' | SupplyDeliveryPeriod>('all')
@@ -237,7 +237,7 @@ export function KitchenPage({ user }: Props) {
           savingLabel={tx.kitchenSaving}
           cancelLabel={cancelLabel}
           onNext={(request) => void changeStatus(request, 'acknowledged')}
-          onCancel={(items, wholeOrder) => setCancelTarget({ items, wholeOrder })}
+          onCancel={setCancelItems}
         />
         <KitchenColumn
           title={tx.kitchenInProgress}
@@ -250,7 +250,7 @@ export function KitchenPage({ user }: Props) {
           savingLabel={tx.kitchenSaving}
           cancelLabel={cancelLabel}
           onNext={(request) => void changeStatus(request, 'fulfilled')}
-          onCancel={(items, wholeOrder) => setCancelTarget({ items, wholeOrder })}
+          onCancel={setCancelItems}
         />
         {historyOpen && <KitchenColumn
           title={tx.kitchenCompleted}
@@ -270,12 +270,12 @@ export function KitchenPage({ user }: Props) {
         />}
       </section>
 
-      {cancelTarget && <CancelDialog
-        target={cancelTarget}
-        onClose={() => setCancelTarget(null)}
+      {cancelItems && <CancelDialog
+        items={cancelItems}
+        onClose={() => setCancelItems(null)}
         onConfirm={() => {
-          setCancelTarget(null)
-          void changeStatus(cancelTarget.items, 'cancelled')
+          setCancelItems(null)
+          void changeStatus(cancelItems, 'cancelled')
         }}
       />}
 
@@ -353,28 +353,22 @@ export function KitchenPage({ user }: Props) {
   )
 }
 
-interface CancelTarget {
-  items: SupplyRequest[]
-  wholeOrder: boolean
-}
-
-function CancelDialog({ target, onClose, onConfirm }: { target: CancelTarget; onClose: () => void; onConfirm: () => void }) {
+function CancelDialog({ items, onClose, onConfirm }: { items: SupplyRequest[]; onClose: () => void; onConfirm: () => void }) {
   const en = useLang() === 'en'
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal() }, [])
-  const { items, wholeOrder } = target
   return (
     <dialog ref={ref} className="kt-dialog" aria-labelledby="kt-dialog-title" onClose={onClose}
       onClick={(event) => { if (event.target === ref.current) onClose() }}>
       <div>
-        <h2 id="kt-dialog-title">{wholeOrder ? (en ? 'Cancel this order?' : 'Hủy đơn này?') : (en ? 'Cancel this item?' : 'Hủy món này?')}</h2>
+        <h2 id="kt-dialog-title">{en ? 'Cancel this order?' : 'Hủy đơn này?'}</h2>
         <p><b>{branchName(items[0].branchId)}</b>{en ? 'Order' : 'Mã đơn'} {supplyRequestCode(items[0])}</p>
         <ul>
           {items.map((item) => <li key={item.id}><span>{item.productName}</span><b>{formatQuantity(item.quantity)} {item.unit}</b></li>)}
         </ul>
         <footer>
           <button type="button" autoFocus onClick={onClose}>{en ? 'Keep it' : 'Không hủy'}</button>
-          <button type="button" className="danger" onClick={onConfirm}>{wholeOrder ? (en ? 'Cancel order' : 'Hủy đơn') : (en ? 'Cancel item' : 'Hủy món')}</button>
+          <button type="button" className="danger" onClick={onConfirm}>{en ? 'Cancel order' : 'Hủy đơn'}</button>
         </footer>
       </div>
     </dialog>
@@ -405,7 +399,7 @@ function KitchenColumn({
   savingLabel: string
   cancelLabel?: string
   onNext?: (request: SupplyRequest[]) => void
-  onCancel?: (request: SupplyRequest[], wholeOrder: boolean) => void
+  onCancel?: (request: SupplyRequest[]) => void
 }) {
   const lang = useLang()
   const en = lang === 'en'
@@ -444,12 +438,6 @@ function KitchenColumn({
                       <span className="kt-name">{item.productName}</span>
                       <b>{formatQuantity(item.quantity)} <i>{item.unit}</i></b>
                       {item.note && <em>{en ? 'Note' : 'Ghi chú'}: {item.note}</em>}
-                      {order.items.length > 1 && onNext && onCancel && (
-                        <div className="kt-item-actions">
-                          <button type="button" disabled={busy} aria-label={`${nextLabel}: ${item.productName}`} onClick={() => onNext([item])}>{item.status === 'pending' ? (en ? 'Confirm item' : 'Xác nhận món') : (en ? 'Item sent' : 'Đã gửi món')}</button>
-                          <button type="button" className="cancel" disabled={busy} aria-label={`${cancelLabel}: ${item.productName}`} onClick={() => onCancel([item], false)}>{en ? 'Cancel item' : 'Hủy món'}</button>
-                        </div>
-                      )}
                     </li>
                   ))}
                 </ul>
@@ -458,7 +446,7 @@ function KitchenColumn({
                     <button type="button" className="kt-next" disabled={busy} onClick={() => onNext(order.items)}>
                       {busy ? savingLabel : order.items.length > 1 ? `${nextLabel} (${order.items.length} ${en ? 'items' : 'món'})` : nextLabel}
                     </button>
-                    <button type="button" className="kt-cancel" disabled={busy} onClick={() => onCancel(order.items, true)}>{cancelLabel}</button>
+                    <button type="button" className="kt-cancel" disabled={busy} onClick={() => onCancel(order.items)}>{cancelLabel}</button>
                   </footer>
                 )}
               </article>
