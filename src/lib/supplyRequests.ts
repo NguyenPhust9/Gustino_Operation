@@ -119,28 +119,43 @@ export async function createSupplyRequest(
   })
   if (error) throw new Error(error.message)
 }
+export interface BranchSupplyOrder extends SupplyRequestDelivery {
+  branchId: string
+  lines: Array<{ productName: string; quantity: number; unit: string; note: string }>
+}
+
 export async function createSupplyRequests(
   user: AppUser,
-  lines: Array<{ productName: string; quantity: number; unit: string; note: string }>,
+  lines: BranchSupplyOrder['lines'],
   delivery: SupplyRequestDelivery,
 ) {
-  const validLines = lines.filter((line) => line.productName.trim() && Number(line.quantity) > 0)
-  if (!validLines.length) throw new Error('Chưa có món hợp lệ để gửi bếp.')
+  await createBranchSupplyOrders(user, [{ ...delivery, branchId: user.branchId, lines }])
+}
+
+/** Gửi đơn của một hoặc nhiều chi nhánh, mỗi chi nhánh có món và lịch nhận riêng. */
+export async function createBranchSupplyOrders(user: AppUser, orders: BranchSupplyOrder[]) {
+  const validOrders = orders
+    .map((order) => ({ ...order, lines: order.lines.filter((line) => line.productName.trim() && Number(line.quantity) > 0) }))
+    .filter((order) => order.lines.length)
+  if (!validOrders.length) throw new Error('Chưa có món hợp lệ để gửi bếp.')
   if (shouldUseLanApi(user)) {
-    await supplyApi<SupplyRequest[]>(user, '', {
-      method: 'POST',
-      body: JSON.stringify({
-        branchId: user.branchId,
-        requestedByName: user.name,
-        requestedDeliveryDate: delivery.requestedDeliveryDate,
-        requestedDeliveryPeriod: delivery.requestedDeliveryPeriod,
-        items: validLines,
-      }),
-    })
+    for (const order of validOrders) {
+      await supplyApi<SupplyRequest[]>(user, '', {
+        method: 'POST',
+        body: JSON.stringify({
+          branchId: order.branchId,
+          requestedByName: user.name,
+          requestedDeliveryDate: order.requestedDeliveryDate,
+          requestedDeliveryPeriod: order.requestedDeliveryPeriod,
+          items: order.lines,
+        }),
+      })
+    }
     return
   }
-  const { error } = await supabase!.from('supply_requests').insert(validLines.map((line) => ({
-    branch_id: user.branchId,
+  // Một lệnh ghi duy nhất cho mọi chi nhánh: hoặc gửi được hết, hoặc không gửi đơn nào.
+  const { error } = await supabase!.from('supply_requests').insert(validOrders.flatMap(({ branchId, lines, ...delivery }) => lines.map((line) => ({
+    branch_id: branchId,
     product_name: line.productName,
     quantity: line.quantity,
     unit: line.unit,
@@ -150,7 +165,7 @@ export async function createSupplyRequests(
     requested_by: user.id,
     requested_by_name: user.name,
     status: 'pending',
-  })))
+  }))))
   if (error) throw new Error(error.message)
 }
 export async function fetchSupplyRequests(user: AppUser, branchIds: string[], options: { activeOnly?: boolean } = {}): Promise<SupplyRequest[]> {

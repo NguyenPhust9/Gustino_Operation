@@ -1,4 +1,5 @@
-// Admin KHÔNG phải người đặt hàng. Admin chỉ quản lý danh sách đơn từ các chi nhánh:
+// Admin lập đơn cho các chi nhánh bằng AdminOrderForm ngay trong mục quản trị (29/12/2026),
+// không dùng trang lập phiếu của chi nhánh và không đổi trạng thái/xóa đơn. Danh sách đơn:
 // có bộ lọc (chi nhánh + khoảng ngày dùng chung của trang Quản trị, thêm tab trạng thái)
 // và xuất được Excel. Kịch bản này khóa lại hợp đồng đó ở mức mã nguồn.
 import assert from 'node:assert/strict'
@@ -34,7 +35,7 @@ assert.match(
   'Admin vẫn vào được trang lập phiếu đặt hàng của chi nhánh.',
 )
 
-// 3. Mục đặt hàng của admin là chỉ đọc: không có nút gửi/đổi trạng thái/xóa đơn.
+// 3. Chỉ admin (không phải SUP MT) có form tạo đơn; không có nút đổi trạng thái/xóa đơn.
 const requestsSection = sourceBetween(
   admin,
   '{/* ===== ĐẶT HÀNG ===== */}',
@@ -42,10 +43,11 @@ const requestsSection = sourceBetween(
 )
 assert.ok(requestsSection, 'Không tìm thấy mục ĐẶT HÀNG trong trang Quản trị.')
 assert.match(requestsSection, /admin-readonly-note/, 'Mục đặt hàng của admin thiếu ghi chú chỉ đọc.')
-for (const forbidden of ['updateSupplyRequestStatus', 'deleteSupplyRequest', 'createSupplyRequest']) {
+assert.match(requestsSection, /user\.role === 'admin' && orderFormOpen && \(\s*<AdminOrderForm/, 'Form tạo đơn phải chỉ dành cho admin.')
+for (const forbidden of ['updateSupplyRequestStatus', 'deleteSupplyRequest']) {
   assert.ok(
     !requestsSection.includes(forbidden),
-    `Mục đặt hàng của admin không được gọi ${forbidden} — admin chỉ theo dõi và xuất danh sách.`,
+    `Mục đặt hàng của admin không được gọi ${forbidden} — trạng thái đơn do bếp cập nhật.`,
   )
 }
 

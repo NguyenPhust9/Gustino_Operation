@@ -725,7 +725,7 @@ function canAccessPage(user: AppUser, page: Page) {
   if (page === 'report') return canUseOperations(user.role) || canRoam
   if (page === 'inventory') return canUseOperations(user.role) || canRoam
   if (page === 'operations-logbook') return user.role === 'shift_leader' && !isDeputyShiftLeader(user)
-  // Admin không phải người đặt hàng: admin theo dõi/lọc/xuất đơn ở mục Đặt hàng trong trang
+  // Admin tạo/theo dõi/xuất đơn cho mọi chi nhánh ở mục Đơn hàng trong trang
   // Quản trị (#/management/requests), nên không vào trang lập phiếu đặt hàng của chi nhánh.
   if (page === 'orders') return user.role !== 'admin' && (canUseManagement(user.role) || canUseOperations(user.role) || canRoam)
   // SUP MT vào cùng trang Quản trị với admin, nhưng ManagementPage khóa mọi thao tác ghi.

@@ -62,6 +62,7 @@ import { buildDailyRevenueRows } from '../lib/revenue'
 import { fetchSalesReceiptsRange, type SalesReceipt } from '../lib/salesReceipts'
 import { receiptRevenueLines } from '../lib/receiptDiscount'
 import { emailToUsername, validateUsername } from '../lib/authIdentity'
+import { AdminOrderForm } from '../components/AdminOrderForm'
 import { fetchSupplyRequests, formatSupplyRequestDelivery, type SupplyRequest, type SupplyRequestStatus } from '../lib/supplyRequests'
 import { fetchActiveUsers } from '../lib/activeUsers'
 import { AttendanceAdjustmentArchive } from '../components/AttendanceAdjustmentArchive'
@@ -480,6 +481,7 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
   })
   const [employeeCrmSaving, setEmployeeCrmSaving] = useState(false)
   const [temporaryCredential, setTemporaryCredential] = useState<{ username: string; password: string } | null>(null)
+  const [orderFormOpen, setOrderFormOpen] = useState(false)
   const [supplyStatusFilter, setSupplyStatusFilter] = useState<'all' | SupplyRequestStatus>('all')
   const [inventoryDetailBranchId, setInventoryDetailBranchId] = useState('')
   // Màn Quản trị › Kho: trước đây đổ THẲNG mọi SKU, mọi ca và mọi phiếu trong kỳ
@@ -3551,9 +3553,12 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
               <div className="section-title">
                 <div><span className="eyebrow dark">YÊU CẦU NHẬP HÀNG</span><h2>Đơn đặt hàng từ các chi nhánh</h2></div>
                 <div className="section-actions">
+                  {user.role === 'admin' && !orderFormOpen && (
+                    <button type="button" className="primary-button" onClick={() => setOrderFormOpen(true)}>+ Tạo đơn</button>
+                  )}
                   <button
                     type="button"
-                    className="primary-button"
+                    className="secondary-button"
                     onClick={() => void runExport(
                       'supply',
                       filteredSupplyRequests.length ? '' : 'Chưa có yêu cầu đặt hàng trong bộ lọc hiện tại để xuất Excel.',
@@ -3565,7 +3570,16 @@ export function ManagementPage({ user, initialSection, focused = false, onNaviga
                   <span className="date-chip">{pendingRequests} chờ duyệt</span>
                 </div>
               </div>
-              <p className="admin-readonly-note">Admin chỉ theo dõi, lọc và xuất danh sách; không đặt hàng hoặc đổi trạng thái đơn tại màn này. Đơn do ca trưởng tại chi nhánh gửi lên.</p>
+              {user.role === 'admin' && orderFormOpen && (
+                <AdminOrderForm
+                  user={user}
+                  branches={visibleBranches.filter((branch) => branch.id !== 'central-kitchen')}
+                  initialBranchId={branchId}
+                  onClose={() => setOrderFormOpen(false)}
+                  onSent={(message) => { setOrderFormOpen(false); setFeedback(message); void refresh(false) }}
+                />
+              )}
+              <p className="admin-readonly-note">Đơn do ca trưởng hoặc Admin gửi. Trạng thái đơn do bếp cập nhật, không đổi tại màn này.</p>
               {/* Lọc theo chi nhánh và khoảng ngày dùng chung thanh lọc ở đầu trang Quản trị.
                   Tab dưới đây lọc thêm theo trạng thái; danh sách và Excel dùng CHUNG một tập đã lọc. */}
               <nav className="supply-status-tabs" aria-label="Lọc theo trạng thái đơn">
