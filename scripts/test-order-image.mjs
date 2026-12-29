@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.N8N_API_SECRET = 'qa-key'
 delete process.env.N8N_REPORT_WEBHOOK_TOKEN
+delete process.env.N8N_ORDER_WEBHOOK_TOKEN
 const { default: handler } = await import('../api/n8n/order-image.ts')
 const out = await mkdtemp(join(tmpdir(), 'gustino-order-image-'))
 async function call(body, headers = { 'x-api-key': 'qa-key' }, method = 'POST') {
@@ -29,5 +30,9 @@ for (const [name, body] of Object.entries({ card: order, one: { ...order, items:
 assert.equal((await call(order, {})).status, 401)
 assert.equal((await call(order, { 'x-api-key': 'wrong' })).status, 401)
 assert.equal((await call(order, undefined, 'GET')).status, 405)
+assert.equal((await call(order, { 'x-gustino-order-token': 'order-key' })).status, 401, 'Refused while the server has no order key')
+process.env.N8N_ORDER_WEBHOOK_TOKEN = 'order-key'
+assert.equal((await call(order, { 'x-gustino-order-token': 'order-key' })).status, 200)
+assert.equal((await call(order, { 'x-gustino-order-token': 'wrong' })).status, 401)
 for (const bad of [null, '{', {}, { ...order, items: [] }, { ...order, items: [null] }, { ...order, items: Array(61).fill(order.items[0]) }]) assert.equal((await call(bad)).status, 400)
 console.log('ORDER_IMAGE_OK', out)

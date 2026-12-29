@@ -37,7 +37,9 @@ function safeTokenEqual(provided: unknown, expected: string | undefined): boolea
 }
 
 function isAuthorized(headers: Record<string, unknown>): boolean {
-  return safeTokenEqual(headers['x-api-key'], process.env.N8N_API_SECRET)
+  // Cùng khóa với webhook "đơn mới", nên n8n chỉ cần một credential cho cả hai node.
+  return safeTokenEqual(headers['x-gustino-order-token'], process.env.N8N_ORDER_WEBHOOK_TOKEN)
+    || safeTokenEqual(headers['x-api-key'], process.env.N8N_API_SECRET)
     || safeTokenEqual(headers['x-gustino-token'], process.env.N8N_REPORT_WEBHOOK_TOKEN)
 }
 
