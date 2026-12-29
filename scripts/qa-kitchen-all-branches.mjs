@@ -32,7 +32,7 @@ try {
   assert.ok(!urls.at(-1).includes('id=in.'), 'Kitchen loads every branch name')
   globalThis.fetch = realFetch
 
-  const order = (id, branch_id) => ({ id, branch_id, product_name: `Món ${id}`, quantity: 3, unit: 'kg', note: '', requested_by: 'a1', requested_by_name: 'Admin', status: 'pending', created_at: '2026-12-29T04:41:57Z', updated_at: '2026-12-29T04:41:57Z', requested_delivery_date: '2026-12-30', requested_delivery_period: 'morning' })
+  const order = (id, branch_id) => ({ id, order_code: `29122026-00${'ABC'.indexOf(id) + 1}`, branch_id, product_name: `Món ${id}`, quantity: 3, unit: 'kg', note: '', requested_by: 'a1', requested_by_name: 'Admin', status: 'pending', created_at: '2026-12-29T04:41:57Z', updated_at: '2026-12-29T04:41:57Z', requested_delivery_date: '2026-12-30', requested_delivery_period: 'morning' })
   const orders = [order('A', '157'), order('B', '333'), order('C', 'gold-coast')]
   browser = await chromium.launch({ headless: true, executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe' })
   for (const branchesFail of [false, true]) {
@@ -68,6 +68,7 @@ try {
     assert.equal(await page.locator('.kt-order').count(), 3)
     if (!branchesFail) await page.locator('.kt-order header strong', { hasText: '157 đường số 1' }).waitFor()
     if (!branchesFail) await page.screenshot({ path: join(tmpdir(), 'gustino-kitchen-all.png') })
+    assert.deepEqual((await page.locator('.kt-code').allInnerTexts()).sort(), ['Mã đơn 29122026-001', 'Mã đơn 29122026-002', 'Mã đơn 29122026-003'])
     assert.deepEqual(errors, [])
     await context.close()
   }

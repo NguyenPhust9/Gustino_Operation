@@ -110,7 +110,8 @@ try {
   const rows = history.locator('tbody tr')
   await rows.filter({ hasText: 'Đã gửi bếp' }).waitFor()
   assert.equal(await rows.count(), 1, 'One row per order')
-  assert.match(await rows.innerText(), /ĐH-[0-9A-F]{6}/)
+  const today = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10).split('-').reverse().join('')
+  assert.ok((await rows.innerText()).includes(`${today}-002`), 'Second order of the day (the shift leader placed the first)')
   assert.equal(await page.getByText('Đơn ca trưởng').count(), 0, 'Orders placed by others are not shown')
   assert.equal(await quantity(1).inputValue(), '', 'Form is empty again after sending')
 
@@ -123,6 +124,7 @@ try {
   await send.click()
   await page.getByText('Đã gửi đơn của Lotte Mart 23/10 cho bếp.').waitFor()
   await rows.nth(1).waitFor()
+  await rows.filter({ hasText: `${today}-003` }).waitFor()
   assert.deepEqual((await mine()).filter((item) => item.branchId === 'lotte-2310').map((item) => [item.productName, item.quantity].join()), [`${names[0]},7`])
   await page.screenshot({ path: join(out, '2-history.png') })
 
@@ -132,7 +134,7 @@ try {
   await dialog.getByText('Túi giấy QA').waitFor()
   await page.screenshot({ path: join(out, '3-detail.png') })
   await dialog.getByRole('button', { name: 'Hủy đơn' }).click()
-  await page.getByText(/Đã hủy đơn ĐH-/).waitFor()
+  await page.getByText(`Đã hủy đơn ${today}-002`).waitFor()
   await rows.filter({ hasText: 'Gold Coast' }).getByText('Đã hủy').waitFor()
   assert.deepEqual((await mine()).map((item) => `${item.branchId}:${item.status}`).sort(), ['gold-coast:cancelled', 'gold-coast:cancelled', 'lotte-2310:pending'])
   assert.equal((await orders()).find((item) => item.productName === 'Đơn ca trưởng').status, 'pending')

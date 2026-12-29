@@ -45,7 +45,6 @@ const periodLabel = (period?: SupplyDeliveryPeriod) => PERIODS.find(([id]) => id
 const sumQuantity = (items: Array<{ quantity: number | string }>) => items.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
 
 /** Mã ngắn lấy từ mã có sẵn của món trong hệ thống nên không đổi khi có đơn mới. */
-const orderCode = (order: SupplyOrder) => `ĐH-${order.items.map((item) => item.id).sort()[0].replace(/-/g, '').slice(0, 6).toUpperCase()}`
 
 /** Cả đơn hiện theo món chậm nhất; chỉ hiện "Đã hủy" khi mọi món đều bị hủy. */
 function orderStatus(order: SupplyOrder): SupplyRequestStatus {
@@ -152,7 +151,7 @@ export function AdminOrders(props: Props) {
     if (branches.some((item) => item.id === order.branchId)) props.onBranchChange(order.branchId)
     setDetailKey('')
     setError('')
-    setNotice(`Đã chép đơn ${orderCode(order)} vào phiếu. Kiểm tra lại rồi bấm Tạo đơn hàng.`)
+    setNotice(`Đã chép đơn ${order.code} vào phiếu. Kiểm tra lại rồi bấm Tạo đơn hàng.`)
     formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
@@ -161,14 +160,14 @@ export function AdminOrders(props: Props) {
     if (busy || !items.length) return
     const name = branchName(order.branchId)
     const accepted = items.some((item) => item.status === 'acknowledged')
-    if (!window.confirm(`Hủy đơn ${orderCode(order)} của ${name}?${accepted ? '\nBếp đã xác nhận đơn này, hãy báo bếp biết.' : ''}`)) return
+    if (!window.confirm(`Hủy đơn ${order.code} của ${name}?${accepted ? '\nBếp đã xác nhận đơn này, hãy báo bếp biết.' : ''}`)) return
     setBusy(true)
     setError('')
     setNotice('')
     try {
       const cancelled = await cancelSupplyRequests(user, items.map((item) => item.id))
       setNotice(cancelled === items.length
-        ? `Đã hủy đơn ${orderCode(order)} của ${name}.`
+        ? `Đã hủy đơn ${order.code} của ${name}.`
         : `Hủy được ${cancelled}/${items.length} món. Món còn lại bếp đã làm xong hoặc đã đổi trạng thái.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không thể hủy đơn đặt hàng.')
@@ -276,7 +275,7 @@ export function AdminOrders(props: Props) {
               const status = orderStatus(order)
               return (
                 <tr key={order.key}>
-                  <td data-label="Mã đơn"><b>{orderCode(order)}</b></td>
+                  <td data-label="Mã đơn"><b>{order.code}</b></td>
                   <td data-label="Chi nhánh">{branchName(order.branchId)}</td>
                   <td data-label="Ngày nhận">{formatDay(order.requestedDeliveryDate)}</td>
                   <td data-label="Buổi nhận">{periodLabel(order.requestedDeliveryPeriod)}</td>
@@ -285,8 +284,8 @@ export function AdminOrders(props: Props) {
                   <td data-label="Trạng thái"><span className={`ao-status ${status}`}>{statusLabel(status)}</span></td>
                   <td data-label="Ngày tạo">{formatCreated(order.createdAt)}</td>
                   <td data-label="Thao tác" className="num"><span className="ao-row-actions">
-                    <button type="button" className="ao-icon-button" title="Xem chi tiết" aria-label={`Xem đơn ${orderCode(order)}`} onClick={() => setDetailKey(order.key)}><Icon name="eye" /></button>
-                    <button type="button" className="ao-icon-button" title="Chép thành đơn mới" aria-label={`Chép đơn ${orderCode(order)}`} onClick={() => copyOrder(order)}><Icon name="copy" /></button>
+                    <button type="button" className="ao-icon-button" title="Xem chi tiết" aria-label={`Xem đơn ${order.code}`} onClick={() => setDetailKey(order.key)}><Icon name="eye" /></button>
+                    <button type="button" className="ao-icon-button" title="Chép thành đơn mới" aria-label={`Chép đơn ${order.code}`} onClick={() => copyOrder(order)}><Icon name="copy" /></button>
                   </span></td>
                 </tr>
               )
@@ -307,7 +306,7 @@ function OrderDetail({ order, branch, busy, onClose, onCopy, onCancel }: { order
   useEffect(() => { if (ref.current && !ref.current.open) ref.current.showModal() }, [])
   return (
     <dialog ref={ref} className="admin-orders ao-dialog" aria-labelledby="ao-dialog-title" onClose={onClose}>
-      <h2 id="ao-dialog-title">Đơn {orderCode(order)}</h2>
+      <h2 id="ao-dialog-title">Đơn {order.code}</h2>
       <p>{branch} · Nhận {formatDay(order.requestedDeliveryDate)}, buổi {periodLabel(order.requestedDeliveryPeriod).toLowerCase()} · Tạo {formatCreated(order.createdAt)}</p>
       <ul>
         {order.items.map((item) => (

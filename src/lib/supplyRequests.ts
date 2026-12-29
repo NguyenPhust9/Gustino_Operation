@@ -11,6 +11,8 @@ export interface SupplyRequestDelivery {
 
 export interface SupplyRequest {
   id: string
+  /** DDMMYYYY-NNN, máy chủ cấp; các món đặt cùng lần dùng chung. */
+  orderCode?: string
   branchId: string
   productName: string
   quantity: number
@@ -55,6 +57,7 @@ async function supplyApi<T>(user: AppUser, path: string, init?: RequestInit): Pr
 function mapSupplyRequest(row: any): SupplyRequest {
   return {
     id: row.id,
+    orderCode: row.order_code ?? row.orderCode ?? undefined,
     branchId: row.branch_id ?? row.branchId,
     productName: row.product_name ?? row.productName,
     quantity: Number(row.quantity),
@@ -250,8 +253,13 @@ export async function cancelSupplyRequests(user: AppUser, requestIds: string[]):
   return (data || []).length
 }
 
+export function supplyRequestCode(request: Pick<SupplyRequest, 'id' | 'orderCode'>) {
+  return request.orderCode || `ĐH-${request.id.replace(/-/g, '').slice(0, 6).toUpperCase()}`
+}
+
 export interface SupplyOrder {
   key: string
+  code: string
   branchId: string
   requestedByName: string
   createdAt: string
@@ -276,6 +284,7 @@ export function groupSupplyOrders(requests: SupplyRequest[]): SupplyOrder[] {
     if (order) order.items.push(request)
     else orders.set(key, {
       key,
+      code: supplyRequestCode(request),
       branchId: request.branchId,
       requestedByName: request.requestedByName,
       createdAt: request.createdAt,

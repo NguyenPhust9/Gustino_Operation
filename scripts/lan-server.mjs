@@ -843,8 +843,13 @@ async function handleApi(request, response, url) {
       return json(response, 400, { error: 'Tên hàng và số lượng không hợp lệ.' })
     }
     const now = new Date().toISOString()
+    const [year, month, day] = new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10).split('-')
+    const codePrefix = `${day}${month}${year}-`
+    store.supplyOrderCounters = { ...store.supplyOrderCounters, [codePrefix]: (store.supplyOrderCounters?.[codePrefix] || 0) + 1 }
+    const orderCode = codePrefix + String(store.supplyOrderCounters[codePrefix]).padStart(3, '0')
     const requestRows = rows.map((item) => ({
       id: randomUUID(),
+      orderCode,
       branchId,
       ...item,
       requestedBy: user.id,

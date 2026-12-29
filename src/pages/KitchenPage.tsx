@@ -9,6 +9,7 @@ import {
   fetchSupplyRequests,
   formatSupplyRequestDelivery as formatRequestedDelivery,
   groupSupplyOrders,
+  supplyRequestCode,
   updateSupplyRequestsStatus,
   type SupplyOrder,
   type SupplyDeliveryPeriod,
@@ -186,7 +187,7 @@ export function KitchenPage({ user }: Props) {
         if (kitchenHistoryStatus !== 'all' && request.status !== kitchenHistoryStatus) return false
         if (kitchenHistoryDeliveryDate && request.requestedDeliveryDate !== kitchenHistoryDeliveryDate) return false
         if (kitchenHistoryDeliveryPeriod !== 'all' && request.requestedDeliveryPeriod !== kitchenHistoryDeliveryPeriod) return false
-        if (keyword && !`${request.productName} ${request.note} ${request.requestedByName} ${branchName(request.branchId)}`.toLowerCase().includes(keyword)) return false
+        if (keyword && !`${supplyRequestCode(request)} ${request.productName} ${request.note} ${request.requestedByName} ${branchName(request.branchId)}`.toLowerCase().includes(keyword)) return false
         return true
       })
       .slice()
@@ -308,7 +309,7 @@ export function KitchenPage({ user }: Props) {
             </select>
           </label>
           <label>Tìm đơn
-            <input value={kitchenHistorySearch} onChange={(event) => setKitchenHistorySearch(event.target.value)} placeholder="Tên hàng, chi nhánh, người đặt..." />
+            <input value={kitchenHistorySearch} onChange={(event) => setKitchenHistorySearch(event.target.value)} placeholder="Mã đơn, tên hàng, chi nhánh, người đặt..." />
           </label>
           {(kitchenHistoryStatus !== 'all' || kitchenHistoryDeliveryDate || kitchenHistoryDeliveryPeriod !== 'all' || kitchenHistorySearch) && (
             <button
@@ -328,7 +329,7 @@ export function KitchenPage({ user }: Props) {
             <article className="kitchen-history-row" key={request.id}>
               <div>
                 <strong>{request.productName}</strong>
-                <small>{branchName(request.branchId)} · {request.requestedByName}</small>
+                <small>{supplyRequestCode(request)} · {branchName(request.branchId)} · {request.requestedByName}</small>
               </div>
               <b>{formatQuantity(request.quantity)} {request.unit}</b>
               <div>
@@ -399,6 +400,7 @@ function KitchenColumn({
                 <header>
                   <strong>{branchName(order.branchId)}</strong>
                   <span>{order.items.length} {en ? 'items' : 'món'}</span>
+                  <small className="kt-code">{en ? 'Order' : 'Mã đơn'} {order.code}</small>
                   <small>{order.requestedByName} · {en ? 'ordered' : 'đặt'} {formatDateTime(order.createdAt)}</small>
                   {!byDelivery && <small>{en ? 'Delivery' : 'Nhận'}: {delivery}</small>}
                 </header>
