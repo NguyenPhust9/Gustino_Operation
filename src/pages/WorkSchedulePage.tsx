@@ -7,7 +7,7 @@ import { isCurrentStaff } from '../lib/employmentStatus'
 import { KITCHEN_PAYROLL_BRANCH, payrollBranchId } from '../lib/payroll'
 import {
   branchShare, calculateDay, compareWithRegistrations, sendWorkSchedule, clearWorkScheduleDay, DEFAULT_HOURS_PER_DAY, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchScheduleWages, fetchWorkSchedule,
-  planFromRegistrations, planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
+  planFromRegistrations, paidByHour, planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
   type DayPlan, type ScheduleWage, type SendDay, type WageGroup, type WorkScheduleEntry,
 } from '../lib/workSchedule'
 import { buildWorkScheduleWorkbook, planTone } from '../lib/workScheduleWorkbook'
@@ -308,7 +308,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
             {dates.map((date, day) => {
               const plan = row.plans[day], result = row.results[day]
               const label = `${row.employee.name} ngày ${shortDate(date)}`
-              if (view === 'pay') return <td key={date} className={plan && plan.status !== 'work' ? 'muted' : ''}>{!plan ? '' : plan.status !== 'work' ? plan.status : row.group === 'part_time' ? `${decimal(result.hours)}h` : <>{result.days < 1 ? decimal(result.days) : 'X'}{result.overtime > 0 && <small title={plan.note || undefined}>+{decimal(result.overtime)}h</small>}</>}</td>
+              if (view === 'pay') return <td key={date} className={plan && plan.status !== 'work' ? 'muted' : ''}>{!plan ? '' : plan.status !== 'work' ? plan.status : paidByHour(row.group, row.applied?.wage) ? `${decimal(result.hours)}h` : <>{result.days < 1 ? decimal(result.days) : 'X'}{result.overtime > 0 && <small title={plan.note || undefined}>+{decimal(result.overtime)}h</small>}</>}</td>
               return <td key={date} className="ws-cell"><button type="button" aria-label={label} title={plan?.note || undefined} className={planTone(plan)} onClick={() => clickCell(row.employee.id, date)}>
                 {plan?.status === 'work' ? <>{plan.segments.map((segment, index) => <span key={index}>{segment.branchId !== branchId && <em>{branchName(segment.branchId)}</em>}{segment.start}-{segment.end}</span>)}{plan.extraHours > 0 && <small>+{decimal(plan.extraHours)}h tăng ca</small>}</> : plan?.status}
               </button></td>
@@ -333,7 +333,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     </div>
     {crossBranch && <p className="ws-hint">Cột bên phải là tổng của mỗi người ở mọi chi nhánh. Các dòng tổng bên dưới chỉ tính phần giờ làm tại {branchName(branchId)}.</p>}
 
-    {editing && editingRow && <CellEditor key={keyOf(editing.employeeId, editing.date)} name={editingRow.employee.name} group={editingRow.group} hoursPerDay={editingRow.applied?.wage.hoursPerDay || DEFAULT_HOURS_PER_DAY} date={editing.date} branchId={branchId} branches={branches} presets={presets}
+    {editing && editingRow && <CellEditor key={keyOf(editing.employeeId, editing.date)} name={editingRow.employee.name} hourly={paidByHour(editingRow.group, editingRow.applied?.wage)} hoursPerDay={editingRow.applied?.wage.hoursPerDay || DEFAULT_HOURS_PER_DAY} date={editing.date} branchId={branchId} branches={branches} presets={presets}
       plan={entries[keyOf(editing.employeeId, editing.date)]} onClose={() => setEditing(null)}
       onSave={(plan) => { savePlan(editing.employeeId, editing.date, plan); setEditing(null) }}
       onCopy={(plan) => { setBrush({ ...plan, extraHours: 0, note: '' }); setEditing(null) }} />}
@@ -360,8 +360,8 @@ function TimeInput({ label, value, onChange }: { label: string; value: string; o
   return <input inputMode="numeric" autoComplete="off" aria-label={label} placeholder="06:30" value={value} onChange={(event) => onChange(format(event.target.value))} onBlur={(event) => onChange(complete(event.target.value))} />
 }
 
-function CellEditor({ name, group, hoursPerDay, date, branchId, branches, presets, plan, onClose, onSave, onCopy }: {
-  name: string; group: WageGroup | null; hoursPerDay: number; date: string; branchId: string; branches: ReadonlyArray<{ id: string; name: string }>; presets: string[]
+function CellEditor({ name, hourly, hoursPerDay, date, branchId, branches, presets, plan, onClose, onSave, onCopy }: {
+  name: string; hourly: boolean; hoursPerDay: number; date: string; branchId: string; branches: ReadonlyArray<{ id: string; name: string }>; presets: string[]
   plan?: WorkScheduleEntry; onClose: () => void; onSave: (plan: DayPlan | null) => void; onCopy: (plan: DayPlan) => void
 }) {
   const [draft, setDraft] = useState<DayPlan>(() => plan ? { status: plan.status, segments: plan.segments, extraHours: plan.extraHours, note: plan.note } : { status: 'work', segments: [{ start: '', end: '', branchId }], extraHours: 0, note: '' })
@@ -393,8 +393,8 @@ function CellEditor({ name, group, hoursPerDay, date, branchId, branches, preset
           {draft.segments.length > 1 && <button type="button" className="ws-link" onClick={() => setDraft((current) => ({ ...current, segments: current.segments.filter((_, position) => position !== index) }))}>Bỏ ca {index + 1}</button>}
         </fieldset>)}
         {draft.segments.length < 4 && <button type="button" className="ws-link" onClick={() => setDraft((current) => ({ ...current, segments: [...current.segments, { start: '', end: '', branchId }] }))}>+ Thêm ca trong ngày</button>}
-        {complete && <p className="ws-hours">{decimal(hours)} giờ{group === 'part_time' ? '' : hours > hoursPerDay ? ` = 1 công + ${decimal(hours - hoursPerDay)} giờ tăng ca` : ` = ${decimal(hours / hoursPerDay)} công`}</p>}
-        <label>{group === 'part_time' ? 'Giờ làm thêm ngoài lịch' : 'Tăng ca phát sinh ngoài lịch (giờ)'}<input type="number" min="0" max="24" step="0.25" inputMode="decimal" value={extra} onChange={(event) => setExtra(event.target.value)} placeholder="0" /></label>
+        {complete && <p className="ws-hours">{decimal(hours)} giờ{hourly ? '' : hours > hoursPerDay ? ` = 1 công + ${decimal(hours - hoursPerDay)} giờ tăng ca` : ` = ${decimal(hours / hoursPerDay)} công`}</p>}
+        <label>{hourly ? 'Giờ làm thêm ngoài lịch' : 'Tăng ca phát sinh ngoài lịch (giờ)'}<input type="number" min="0" max="24" step="0.25" inputMode="decimal" value={extra} onChange={(event) => setExtra(event.target.value)} placeholder="0" /></label>
       </>}
       <label>Ghi chú<input value={draft.note} maxLength={300} onChange={(event) => setDraft((current) => ({ ...current, note: event.target.value }))} placeholder="Ví dụ: đông khách, ở lại thêm 1 giờ" /></label>
       {error && <p className="ws-message error" role="alert">{error}</p>}
@@ -449,11 +449,11 @@ function SendDialog({ user, days, period, nameOf, branchName, onClose, onSent }:
   </Dialog>
 }
 
-type WageDraft = { monthly: string; days: string; hours: string; hourly: string; multiplier: string }
+type WageDraft = { byHour: boolean; monthly: string; days: string; hours: string; hourly: string; multiplier: string }
 const digits = (value: string) => { const clean = value.replace(/\D/g, '').slice(0, 12); return clean ? Number(clean).toLocaleString('vi-VN') : '' }
 const amount = (value: string) => Number(value.replace(/\D/g, '')) || null
 const toDraft = (wage?: ScheduleWage): WageDraft => ({
-  monthly: wage?.monthlySalary ? digits(String(Math.round(wage.monthlySalary))) : '', days: wage?.standardDays ? String(wage.standardDays) : '', hours: String(wage?.hoursPerDay || DEFAULT_HOURS_PER_DAY),
+  byHour: Boolean(wage?.hourlyRate), monthly: wage?.monthlySalary ? digits(String(Math.round(wage.monthlySalary))) : '', days: wage?.standardDays ? String(wage.standardDays) : '', hours: String(wage?.hoursPerDay || DEFAULT_HOURS_PER_DAY),
   hourly: wage?.hourlyRate ? digits(String(Math.round(wage.hourlyRate))) : '', multiplier: String(wage?.overtimeMultiplier ?? 1),
 })
 
@@ -475,12 +475,13 @@ function WageDialog({ user, period, wages, people, onClose, onSaved }: { user: A
       if (removed && !filled(latest(scope))) continue
       const draft = removed ? toDraft() : drafts[scope]
       if (!removed && JSON.stringify(draft) === JSON.stringify(initial[scope])) continue
-      const hourly = group === 'part_time'
+      const hourly = group === 'part_time' || draft.byHour
       const wage: ScheduleWage = {
         scope, period, monthlySalary: hourly ? null : amount(draft.monthly), standardDays: hourly ? null : Number(draft.days.replace(',', '.')) || null,
         hoursPerDay: hourly ? DEFAULT_HOURS_PER_DAY : Number(draft.hours.replace(',', '.')),
         hourlyRate: hourly ? amount(draft.hourly) : null, overtimeMultiplier: hourly ? 1 : Number(draft.multiplier.replace(',', '.')),
       }
+      if (!removed && scope !== group && hourly && !wage.hourlyRate) { setError(`${name}: hãy nhập lương 1 giờ.`); return }
       if (!hourly && Boolean(wage.monthlySalary) !== Boolean(wage.standardDays)) { setError(`${name}: hãy nhập đủ lương tháng và số ngày công chuẩn.`); return }
       if (wage.standardDays && (wage.standardDays < 1 || wage.standardDays > 31)) { setError(`${name}: số ngày công chuẩn phải từ 1 đến 31.`); return }
       if (!(wage.hoursPerDay >= 1 && wage.hoursPerDay <= 24)) { setError(`${name}: số giờ 1 công phải từ 1 đến 24.`); return }
@@ -494,8 +495,11 @@ function WageDialog({ user, period, wages, people, onClose, onSaved }: { user: A
 
   const fields = (scope: string, name: string, group: WageGroup) => {
     const draft = drafts[scope], monthly = amount(draft.monthly), days = Number(draft.days.replace(',', '.')), hours = Number(draft.hours.replace(',', '.')), multiplier = Number(draft.multiplier.replace(',', '.'))
-    if (group === 'part_time') return <div className="ws-wage-fields"><label>Lương 1 giờ<input inputMode="numeric" aria-label={`Lương 1 giờ ${name}`} value={draft.hourly} onChange={(event) => update(scope, { hourly: digits(event.target.value) })} placeholder="Chưa nhập" /></label></div>
-    return <><div className="ws-wage-fields">
+    const rate = <label>Lương 1 giờ<input inputMode="numeric" aria-label={`Lương 1 giờ ${name}`} value={draft.hourly} onChange={(event) => update(scope, { hourly: digits(event.target.value) })} placeholder="Chưa nhập" /></label>
+    if (group === 'part_time') return <div className="ws-wage-fields">{rate}</div>
+    const mode = <label className="ws-wage-mode">Cách trả lương<select aria-label={`Cách trả lương ${name}`} value={draft.byHour ? 'hour' : 'month'} onChange={(event) => update(scope, { byHour: event.target.value === 'hour' })}><option value="month">Theo tháng (quy ra công)</option><option value="hour">Theo giờ (số giờ × lương 1 giờ)</option></select></label>
+    if (draft.byHour) return <div className="ws-wage-fields">{mode}{rate}</div>
+    return <><div className="ws-wage-fields">{mode}</div><div className="ws-wage-fields">
       <label>Lương tháng<input inputMode="numeric" aria-label={`Lương tháng ${name}`} value={draft.monthly} onChange={(event) => update(scope, { monthly: digits(event.target.value) })} placeholder="Chưa nhập" /></label>
       <label>Ngày công chuẩn<input inputMode="decimal" aria-label={`Ngày công chuẩn ${name}`} value={draft.days} onChange={(event) => update(scope, { days: event.target.value })} placeholder="Chưa nhập" /></label>
       <label>Số giờ 1 công<input inputMode="decimal" aria-label={`Số giờ 1 công ${name}`} value={draft.hours} onChange={(event) => update(scope, { hours: event.target.value })} /></label>

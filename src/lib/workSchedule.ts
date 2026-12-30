@@ -62,7 +62,7 @@ export function resolveWage(wages: ScheduleWage[], employeeId: string, group: Wa
   const latest = (scope: string) => wages
     .filter((wage) => wage.scope === scope && wage.period <= period)
     .sort((a, b) => b.period.localeCompare(a.period))[0]
-  const usable = (wage?: ScheduleWage) => Boolean(wage && (group === 'part_time' ? wage.hourlyRate : wage.monthlySalary && wage.standardDays))
+  const usable = (wage?: ScheduleWage) => Boolean(wage && (wage.hourlyRate || (group !== 'part_time' && wage.monthlySalary && wage.standardDays)))
   if (!group) return null
   const own = latest(employeeId)
   if (usable(own)) return { wage: own, personal: true }
@@ -70,18 +70,21 @@ export function resolveWage(wages: ScheduleWage[], employeeId: string, group: Wa
   return usable(shared) ? { wage: shared, personal: false } : null
 }
 
+/** Part-time luôn trả theo giờ; nhóm khác trả theo giờ khi mức lương đang áp dụng là lương 1 giờ. */
+export const paidByHour = (group: WageGroup | null, wage?: ScheduleWage | null) => group === 'part_time' || Boolean(group && wage?.hourlyRate)
+
 export interface DayResult { days: number; hours: number; overtime: number; pay: number | null }
 
 /**
  * Ca trưởng / Full-time: công tính theo giờ, đủ `hoursPerDay` giờ là 1 công (28 công x 10 giờ = 280 giờ/tháng),
  * thiếu giờ thì ra công lẻ; phần quá số giờ đó là tăng ca, cộng giờ tăng ca nhập thêm.
- * Part-time: mọi giờ đều trả theo giờ, không tách tăng ca.
+ * Trả theo giờ (Part-time, hoặc người được nhập lương 1 giờ): mọi giờ đều trả theo giờ, không tách tăng ca.
  */
 export function calculateDay(plan: DayPlan | undefined, group: WageGroup | null, wage: ScheduleWage | null): DayResult {
   if (!plan || plan.status !== 'work') return { days: 0, hours: 0, overtime: 0, pay: 0 }
   const planned = planHours(plan)
   const hours = planned + plan.extraHours
-  if (group === 'part_time') return { days: 1, hours, overtime: 0, pay: wage?.hourlyRate ? hours * wage.hourlyRate : null }
+  if (paidByHour(group, wage)) return { days: 1, hours, overtime: 0, pay: wage?.hourlyRate ? hours * wage.hourlyRate : null }
   const hoursPerDay = wage?.hoursPerDay || DEFAULT_HOURS_PER_DAY
   const days = Math.min(1, planned / hoursPerDay)
   const overtime = Math.max(0, planned - hoursPerDay) + plan.extraHours
