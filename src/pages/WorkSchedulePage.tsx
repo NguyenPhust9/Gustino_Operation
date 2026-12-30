@@ -53,6 +53,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [wageOpen, setWageOpen] = useState(false)
   const [sendDays, setSendDays] = useState<SendDay[] | null>(null)
+  const [removing, setRemoving] = useState<{ id: string; name: string; away: boolean; plans: WorkScheduleEntry[] } | null>(null)
   const [copyWeek, setCopyWeek] = useState('')
   const [pending, setPending] = useState(0)
   const [error, setError] = useState('')
@@ -167,6 +168,21 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     const entry: WorkScheduleEntry = { ...plan, employeeId, workDate: date }
     setEntries((current) => ({ ...current, [key]: entry }))
     enqueue(() => saveWorkSchedule(user, [entry]))
+  }
+
+  /** Bỏ người chi nhánh khác khỏi bảng: chỉ xóa ca tại chi nhánh đang xem, ca ở nơi khác và ngày OFF giữ nguyên. */
+  function removePerson(id: string, plans: WorkScheduleEntry[]) {
+    for (const { employeeId, workDate, ...plan } of plans) {
+      const segments = plan.segments.filter((segment) => segment.branchId !== branchId)
+      savePlan(employeeId, workDate, segments.length ? { ...plan, segments } : null)
+    }
+    setAdded((current) => current.filter((item) => item !== id))
+    setReload((value) => value + 1)
+    setRemoving(null)
+  }
+
+  function openPerson(id: string, name: string, away: boolean, plans: Array<WorkScheduleEntry | undefined>) {
+    setRemoving({ id, name, away, plans: plans.filter((plan): plan is WorkScheduleEntry => Boolean(plan?.segments.some((segment) => segment.branchId === branchId))) })
   }
 
   function clickCell(employeeId: string, date: string) {
@@ -300,11 +316,11 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
         <thead><tr>
           <th className="ws-name" scope="col">Nhân viên</th>
           {dates.map((date) => { const weekday = localDateKeyWeekday(date); return <th scope="col" key={date} className={`${weekday === 0 || weekday === 6 ? 'weekend' : ''} ${date === today ? 'today' : ''}`}><span>{WEEKDAYS[weekday]}</span>{shortDate(date)}</th> })}
-          <th scope="col">Công</th><th scope="col">Giờ</th><th scope="col">Tăng ca</th>{view === 'pay' && <th scope="col">Lương dự kiến</th>}
+          <th scope="col">Công</th><th scope="col">Giờ</th><th scope="col">Tăng ca</th><th scope="col">Lương dự kiến</th>
         </tr></thead>
         <tbody>
           {!loading && rows.map((row) => <tr key={row.employee.id}>
-            <th scope="row" className="ws-name"><strong>{row.employee.name}</strong><small>{employeePositionLabel(row.employee)}{row.away ? ` · ${branchName(payrollBranchId(row.employee)) || 'Lưu động'}` : ''}{isCurrentStaff(row.employee) ? '' : ' · Đã nghỉ việc'}</small></th>
+            <th scope="row" className="ws-name"><button type="button" className="ws-person" title="Bấm để xóa khỏi bảng" onClick={() => openPerson(row.employee.id, row.employee.name, row.away, row.plans)}><strong>{row.employee.name}</strong><small>{employeePositionLabel(row.employee)}{row.away ? ` · ${branchName(payrollBranchId(row.employee)) || 'Lưu động'}` : ''}{isCurrentStaff(row.employee) ? '' : ' · Đã nghỉ việc'}</small></button></th>
             {dates.map((date, day) => {
               const plan = row.plans[day], result = row.results[day]
               const label = `${row.employee.name} ngày ${shortDate(date)}`
@@ -314,14 +330,14 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
               </button></td>
             })}
             <td className="num">{decimal(row.total.days)}</td><td className="num">{decimal(row.total.hours)}</td><td className="num">{row.total.overtime ? decimal(row.total.overtime) : ''}</td>
-            {view === 'pay' && <td className="num pay">{row.applied || !row.total.days ? money(row.total.pay) : 'Chưa có lương'}{row.applied?.personal && <small>mức riêng</small>}</td>}
+            <td className="num pay">{row.applied || !row.total.days ? money(row.total.pay) : 'Chưa có lương'}{row.applied?.personal && <small>mức riêng</small>}</td>
           </tr>)}
         </tbody>
         {!loading && rows.length > 0 && <tfoot>
-          <tr><th scope="row" className="ws-name">Số người làm</th>{footer.map((day, index) => <td key={index}>{day.people || ''}</td>)}<td colSpan={view === 'pay' ? 4 : 3} /></tr>
-          <tr><th scope="row" className="ws-name">Tổng giờ</th>{footer.map((day, index) => <td key={index}>{day.hours ? decimal(day.hours) : ''}</td>)}<td /><td className="num">{decimal(footer.reduce((sum, day) => sum + day.hours, 0))}</td><td colSpan={view === 'pay' ? 2 : 1} /></tr>
+          <tr><th scope="row" className="ws-name">Số người làm</th>{footer.map((day, index) => <td key={index}>{day.people || ''}</td>)}<td colSpan={4} /></tr>
+          <tr><th scope="row" className="ws-name">Tổng giờ</th>{footer.map((day, index) => <td key={index}>{day.hours ? decimal(day.hours) : ''}</td>)}<td /><td className="num">{decimal(footer.reduce((sum, day) => sum + day.hours, 0))}</td><td colSpan={2} /></tr>
+          <tr><th scope="row" className="ws-name">Lương dự kiến</th>{footer.map((day, index) => <td key={index}>{day.pay ? Math.round(day.pay).toLocaleString('vi-VN') : day.missing ? '?' : ''}</td>)}<td colSpan={3} /><td className="num pay">{money(monthPay)}</td></tr>
           {view === 'pay' && <>
-            <tr><th scope="row" className="ws-name">Lương dự kiến</th>{footer.map((day, index) => <td key={index}>{day.pay ? Math.round(day.pay).toLocaleString('vi-VN') : day.missing ? '?' : ''}</td>)}<td colSpan={3} /><td className="num pay">{money(monthPay)}</td></tr>
             {revenueDays && branchId !== KITCHEN_PAYROLL_BRANCH.id && <>
               <tr><th scope="row" className="ws-name">Doanh thu</th>{dates.map((date) => <td key={date}>{revenueDays[date] ? Math.round(revenueDays[date]).toLocaleString('vi-VN') : ''}</td>)}<td colSpan={3} /><td className="num pay">{money(monthRevenue)}</td></tr>
               <tr><th scope="row" className="ws-name">% lương / doanh thu</th>{dates.map((date, index) => <td key={date}>{revenueDays[date] && footer[index].pay ? `${decimal(footer[index].pay / revenueDays[date] * 100)}%` : ''}</td>)}<td colSpan={3} /><td className="num pay">{monthRevenue ? `${decimal(payOnRevenueDays / monthRevenue * 100)}%` : ''}</td></tr>
@@ -337,6 +353,14 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       plan={entries[keyOf(editing.employeeId, editing.date)]} onClose={() => setEditing(null)}
       onSave={(plan) => { savePlan(editing.employeeId, editing.date, plan); setEditing(null) }}
       onCopy={(plan) => { setBrush({ ...plan, extraHours: 0, note: '' }); setEditing(null) }} />}
+    {removing && <Dialog label={removing.name} onClose={() => setRemoving(null)}>
+      <form onSubmit={(event) => { event.preventDefault(); if (removing.away) removePerson(removing.id, removing.plans) }}>
+        <h2>{removing.name}</h2>
+        {!removing.away ? <p>Bạn này thuộc {branchName(branchId)} nên luôn có tên trong bảng. Muốn bỏ thì đổi chi nhánh hoặc đánh dấu nghỉ việc trong Nhân sự.</p> : !removing.plans.length ? <p>Chưa xếp ca nào tại {branchName(branchId)} trong tháng này.</p> : <><p>Sẽ xóa ca đã xếp tại {branchName(branchId)} trong tháng {period.slice(5)}/{period.slice(0, 4)}, {removing.plans.length} ngày: {removing.plans.map((plan) => shortDate(plan.workDate)).join(', ')}.</p>
+        <p>Ca ở chi nhánh khác được giữ nguyên. Ca đã gửi cho nhân viên vẫn còn trong Lịch đăng ký ca, cần xóa riêng bên đó.</p></>}
+        <div className="ws-dialog-actions"><button type="button" className="ws-button" onClick={() => setRemoving(null)}>Đóng</button>{removing.away && <button type="submit" className="ws-button danger">{removing.plans.length ? `Xóa ${removing.plans.length} ngày và bỏ khỏi bảng` : 'Xóa khỏi bảng'}</button>}</div>
+      </form>
+    </Dialog>}
     {sendDays && <SendDialog user={user} days={sendDays} period={period} nameOf={(id) => rows.find((row) => row.employee.id === id)?.employee.name || ''} branchName={branchName} onClose={() => setSendDays(null)}
       onSent={(message) => { setSendDays(null); setNotice(message) }} />}
     {wageOpen && employees && <WageDialog user={user} period={period} wages={wages} people={rows.map((row) => ({ id: row.employee.id, name: row.employee.name, group: row.group }))} onClose={() => setWageOpen(false)}
