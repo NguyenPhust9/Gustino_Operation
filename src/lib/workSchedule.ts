@@ -14,11 +14,13 @@ export interface ScheduleWage {
   period: string
   monthlySalary: number | null
   standardDays: number | null
+  /** Số giờ làm tính đủ 1 công. */
+  hoursPerDay: number
   hourlyRate: number | null
   overtimeMultiplier: number
 }
 
-export const STANDARD_DAY_HOURS = 8
+export const DEFAULT_HOURS_PER_DAY = 10
 
 export function wageGroup(employee: Pick<EmployeeProfile, 'role' | 'employmentType'>): WageGroup | null {
   if (employee.employmentType === 'leader' || employee.role === 'shift_leader') return 'leader'
@@ -71,7 +73,8 @@ export function resolveWage(wages: ScheduleWage[], employeeId: string, group: Wa
 export interface DayResult { days: number; hours: number; overtime: number; pay: number | null }
 
 /**
- * Ca trưởng / Full-time: có đi làm là 1 công; phần quá 8 giờ trong lịch là tăng ca, cộng giờ tăng ca nhập thêm.
+ * Ca trưởng / Full-time: công tính theo giờ, đủ `hoursPerDay` giờ là 1 công (28 công x 10 giờ = 280 giờ/tháng),
+ * thiếu giờ thì ra công lẻ; phần quá số giờ đó là tăng ca, cộng giờ tăng ca nhập thêm.
  * Part-time: mọi giờ đều trả theo giờ, không tách tăng ca.
  */
 export function calculateDay(plan: DayPlan | undefined, group: WageGroup | null, wage: ScheduleWage | null): DayResult {
@@ -79,10 +82,12 @@ export function calculateDay(plan: DayPlan | undefined, group: WageGroup | null,
   const planned = planHours(plan)
   const hours = planned + plan.extraHours
   if (group === 'part_time') return { days: 1, hours, overtime: 0, pay: wage?.hourlyRate ? hours * wage.hourlyRate : null }
-  const overtime = Math.max(0, planned - STANDARD_DAY_HOURS) + plan.extraHours
-  if (!group || !wage?.monthlySalary || !wage.standardDays) return { days: 1, hours, overtime, pay: null }
+  const hoursPerDay = wage?.hoursPerDay || DEFAULT_HOURS_PER_DAY
+  const days = Math.min(1, planned / hoursPerDay)
+  const overtime = Math.max(0, planned - hoursPerDay) + plan.extraHours
+  if (!group || !wage?.monthlySalary || !wage.standardDays) return { days, hours, overtime, pay: null }
   const daily = wage.monthlySalary / wage.standardDays
-  return { days: 1, hours, overtime, pay: daily + overtime * (daily / STANDARD_DAY_HOURS) * wage.overtimeMultiplier }
+  return { days, hours, overtime, pay: days * daily + overtime * (daily / hoursPerDay) * wage.overtimeMultiplier }
 }
 
 /** Phần của một ngày thuộc về chi nhánh đang xem, chia theo số giờ xếp tại từng nơi. */
@@ -231,8 +236,8 @@ export async function fetchScheduleWages(user: AppUser): Promise<ScheduleWage[]>
   const client = supabase
   const number = (value: unknown) => value === null || value === undefined ? null : Number(value)
   return (await readAll((from, to) => client.from('work_schedule_wages')
-    .select('scope, period, monthly_salary, standard_days, hourly_rate, overtime_multiplier').order('scope').order('period').range(from, to)))
-    .map((row) => ({ scope: row.scope, period: row.period, monthlySalary: number(row.monthly_salary), standardDays: number(row.standard_days), hourlyRate: number(row.hourly_rate), overtimeMultiplier: Number(row.overtime_multiplier) }))
+    .select('scope, period, monthly_salary, standard_days, hours_per_day, hourly_rate, overtime_multiplier').order('scope').order('period').range(from, to)))
+    .map((row) => ({ scope: row.scope, period: row.period, monthlySalary: number(row.monthly_salary), standardDays: number(row.standard_days), hoursPerDay: Number(row.hours_per_day), hourlyRate: number(row.hourly_rate), overtimeMultiplier: Number(row.overtime_multiplier) }))
 }
 
 export async function saveScheduleWages(user: AppUser, wages: ScheduleWage[]): Promise<void> {
@@ -243,7 +248,7 @@ export async function saveScheduleWages(user: AppUser, wages: ScheduleWage[]): P
     return
   }
   const { error } = await supabase.from('work_schedule_wages').upsert(wages.map((wage) => ({
-    scope: wage.scope, period: wage.period, monthly_salary: wage.monthlySalary, standard_days: wage.standardDays,
+    scope: wage.scope, period: wage.period, monthly_salary: wage.monthlySalary, standard_days: wage.standardDays, hours_per_day: wage.hoursPerDay,
     hourly_rate: wage.hourlyRate, overtime_multiplier: wage.overtimeMultiplier, updated_by: user.id, updated_at: new Date().toISOString(),
   })), { onConflict: 'scope,period' })
   if (error) throw readable(error)

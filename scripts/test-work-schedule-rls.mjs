@@ -22,7 +22,7 @@ insert into public.profiles values ('${id(1)}','admin'),('${id(2)}','manager'),(
 create function public.current_profile() returns public.profiles language sql stable security definer as $$ select * from public.profiles where id = nullif(current_setting('qa.uid', true), '')::uuid $$;
 alter default privileges in schema public grant all on tables to anon, authenticated;`)
   const migration = readFileSync(new URL('../supabase/migrations/20261230000100_admin_work_schedule.sql', import.meta.url), 'utf8')
-  for (let i = 0; i < 2; i++) run(migration)
+  for (let i = 0; i < 2; i++) { run(migration); run(readFileSync(new URL('../supabase/migrations/20261230000300_work_schedule_hours_per_day.sql', import.meta.url), 'utf8')) }
   const as = (n, sql) => run(`set role authenticated; set qa.uid = '${id(n)}'; ${sql}`)
   const plan = (extra = '') => `insert into work_schedule_entries(employee_id,work_date,segments) values ('${id(5)}','2027-01-01','[{"start":"06:30","end":"14:30","branchId":"dd"}]') ${extra};`
   as(1, plan())

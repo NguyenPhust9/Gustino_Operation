@@ -72,7 +72,7 @@
 .work-schedule .ws-segment > select, .work-schedule .ws-segment-branch, .work-schedule .ws-segment > .ws-link { grid-column: 1 / -1; }
 .work-schedule .ws-dialog .ws-link { justify-self: start; }
 .work-schedule .ws-hours { color: #2c6500; font-weight: 700; }
-.work-schedule .ws-wage-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.work-schedule .ws-wage-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .work-schedule .ws-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
 .work-schedule .ws-dialog ul { display: grid; gap: 6px; max-height: 180px; margin: 0; padding: 0 0 0 18px; overflow: auto; }

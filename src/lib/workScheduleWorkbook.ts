@@ -4,6 +4,7 @@ import type { DayPlan, DayResult, WageGroup } from './workSchedule'
 
 export interface WorkbookPerson { name: string; position: string; group: WageGroup | null; startDate?: string; plans: Array<DayPlan | undefined>; results: DayResult[] }
 
+const round = (value: number) => Math.round(value * 100) / 100
 const WEEKDAYS = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7']
 const COLORS = { morning: 'FFFFFF00', afternoon: 'FF3D85C6', off: 'FFFF0000', head: 'FFE4F2DC', weekend: 'FFFFF2CC' }
 const LINE: Partial<Borders> = Object.fromEntries(['top', 'left', 'bottom', 'right'].map((side) => [side, { style: 'thin', color: { argb: 'FFBFC7BD' } }]))
@@ -54,7 +55,7 @@ export async function buildWorkScheduleWorkbook(input: { branchId: string; branc
     sheet.getCell(row, 3).value = person.position
     if (person.startDate) { sheet.getCell(row, 4).value = excelDate(person.startDate); sheet.getCell(row, 4).numFmt = 'dd/mm/yyyy' }
   }
-  const sum = (person: WorkbookPerson, key: 'days' | 'hours' | 'overtime') => person.results.reduce((total, result) => total + result[key], 0)
+  const sum = (person: WorkbookPerson, key: 'days' | 'hours' | 'overtime') => round(person.results.reduce((total, result) => total + result[key], 0))
 
   header(2)
   let row = 4
@@ -85,7 +86,7 @@ export async function buildWorkScheduleWorkbook(input: { branchId: string; branc
     info(row, person, index)
     person.plans.forEach((plan, day) => {
       const cell = sheet.getCell(row, 5 + day)
-      cell.value = !plan ? '' : plan.status !== 'work' ? plan.status : person.group === 'part_time' ? person.results[day].hours : 'X'
+      cell.value = !plan ? '' : plan.status !== 'work' ? plan.status : person.group === 'part_time' ? person.results[day].hours : person.results[day].days < 1 ? round(person.results[day].days) : 'X'
     })
     sheet.getCell(row, totalColumn).value = person.group === 'part_time' ? sum(person, 'hours') : sum(person, 'days')
     finish(row); row += 1
