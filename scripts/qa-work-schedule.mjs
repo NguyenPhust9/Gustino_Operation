@@ -140,15 +140,19 @@ try {
   const find = (person, date) => entries.find((item) => item.employeeId === person.id && item.workDate === date)
   assert.deepEqual([find(full, '2027-01-08').extraHours, find(full, '2027-01-15').extraHours, find(full, '2027-01-15').note, find(full, '2027-01-15').segments.length], [1, 0, '', 2])
   assert.equal(find(lead, '2027-01-11').segments[0].start, '14:00')
-  // Import from registrations: blanks only, and pressing it again changes nothing.
-  const pull = page.getByRole('button', { name: 'Lấy từ lịch đăng ký ca' })
-  await pull.click(); await page.getByText('Đã lấy 1 ô từ lịch đăng ký ca').waitFor()
+  // Registered shifts appear by themselves, are never copied into the plan, and a planned cell wins over them.
   await cell(full, '20/01').getByText('09:00-21:00').waitFor()
   assert.match(await cell(full, '04/01').innerText(), /06:30-14:30/)
-  await pull.click(); await page.getByText('Không có ô mới để lấy').waitFor()
+  assert.equal(await page.getByRole('button', { name: 'Lấy từ lịch đăng ký ca' }).count(), 0)
+  assert.equal((await saved()).length, 13)
+  // Planning over a registered day, then erasing it, brings the registered shift back.
+  await brushes.getByRole('button', { name: 'OFF', exact: true }).click(); await cell(full, '20/01').click(); await cell(full, '20/01').getByText('OFF').waitFor()
   assert.equal((await saved()).length, 14)
-  await page.screenshot({ path: join(out, '2-import.png') })
-  await cell(full, '20/01').click(); await dialog.getByRole('button', { name: 'Xóa ô' }).click(); await saved()
+  await brushes.getByRole('button', { name: 'Xóa ô' }).click(); await cell(full, '20/01').click()
+  await cell(full, '20/01').getByText('09:00-21:00').waitFor(); await page.getByText(/nhân viên đã đăng ký ca nên ô hiện/).waitFor()
+  assert.equal((await saved()).length, 13)
+  await brushes.getByRole('button', { name: 'Bấm ô để sửa' }).click()
+  await page.screenshot({ path: join(out, '2-registered.png') })
   // Someone added from another branch shows what is already planned for them there.
   await call('/work-schedule', 'PUT', { entries: [{ employeeId: away.id, workDate: '2027-01-21', ...plan([seg('08:00', '16:00', 'lotte-vt')]) }] })
   await page.getByLabel('Thêm người chi nhánh khác').selectOption(away.id)
@@ -173,13 +177,13 @@ try {
   await dialog.getByRole('button', { name: 'Lưu mức lương' }).click()
   await page.getByText('Đã lưu mức lương.').waitFor()
   const line = (person) => page.locator('.ws-scroll tbody tr').filter({ hasText: person.name })
-  // Full-time: six 8-hour days, 13 and 12 hours on two others = 73 hours of 280. Part-time: 2 x 8h x 25.000 (personal rate).
-  assert.ok((await line(full).innerText()).includes(Math.round(73 * 5000000 / 280).toLocaleString('vi-VN')), await line(full).innerText())
+  // Full-time: six 8-hour days, 13 and 12 hours on two others, 12 registered = 85 hours of 280. Part-time: 2 x 8h x 25.000 (personal rate).
+  assert.ok((await line(full).innerText()).includes(Math.round(85 * 5000000 / 280).toLocaleString('vi-VN')), await line(full).innerText())
   assert.ok((await line(part).innerText()).includes('400.000đ'))
   assert.ok((await line(lead).innerText()).includes('162.963đ'))
   assert.deepEqual((await call('/work-schedule/wages')).data.map((wage) => wage.period), ['2027-01', '2027-01', '2027-01', '2027-01'])
   await page.screenshot({ path: join(out, '3-pay.png') })
-  // One full-time employee paid by the hour: 73 hours x 28.000; removing it restores the group's monthly wage.
+  // One full-time employee paid by the hour: 85 hours x 28.000; removing it restores the group's monthly wage.
   await page.getByRole('button', { name: 'Nhập mức lương' }).first().click()
   await dialog.getByLabel('Thêm mức riêng cho').selectOption(full.id)
   await dialog.getByLabel(`Cách trả lương ${full.name}`).selectOption('hour')
@@ -188,12 +192,12 @@ try {
   await dialog.getByLabel(`Lương 1 giờ ${full.name}`).fill('28000')
   await page.screenshot({ path: join(out, '4-hourly.png') })
   await dialog.getByRole('button', { name: 'Lưu mức lương' }).click(); await dialog.waitFor({ state: 'hidden' })
-  assert.ok((await line(full).innerText()).includes('2.044.000đ'), await line(full).innerText())
+  assert.ok((await line(full).innerText()).includes('2.380.000đ'), await line(full).innerText())
   await page.getByRole('button', { name: 'Nhập mức lương' }).first().click()
   assert.equal(await dialog.getByLabel(`Cách trả lương ${full.name}`).inputValue(), 'hour')
   await dialog.locator('fieldset').filter({ hasText: full.name }).getByRole('button', { name: /Bỏ mức riêng/ }).click()
   await dialog.getByRole('button', { name: 'Lưu mức lương' }).click(); await dialog.waitFor({ state: 'hidden' })
-  assert.ok((await line(full).innerText()).includes(Math.round(73 * 5000000 / 280).toLocaleString('vi-VN')))
+  assert.ok((await line(full).innerText()).includes(Math.round(85 * 5000000 / 280).toLocaleString('vi-VN')))
   // Excel: same layout as the template, no pay in it.
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Xuất Excel' }).click()])
   const file = join(out, 'lich.xlsx'); await download.saveAs(file)
@@ -250,7 +254,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No sideways page scroll on a phone')
   await page.waitForTimeout(600); await page.screenshot({ path: join(out, '4-phone.png') })
   assert.ok(await page.locator('.ws-month button').last().evaluate((node) => node.getBoundingClientRect().right <= innerWidth), 'Controls fit on a phone')
-  // Sending: a preview first, differences only when ticked, then staff see it in their own schedule.
+  // Sending: a preview first, differences replaced unless unticked, then staff see it in their own schedule.
   await page.setViewportSize({ width: 1600, height: 950 })
   await page.locator('.ws-bar select').first().selectOption('gold-coast'); await page.locator('.ws-month input').fill('2027-01')
   await cell(full, '05/01').getByText('06:30-14:30').waitFor()
@@ -262,12 +266,13 @@ try {
   await dialog.getByText('Chưa gửi được vì khác chi nhánh trong hồ sơ').waitFor()
   await page.waitForTimeout(300); await page.screenshot({ path: join(out, '5-send.png') })
   assert.equal(await untouched(), before, 'Opening the preview writes nothing')
+  await dialog.getByRole('button', { name: 'Gửi 9 ngày' }).waitFor(); await dialog.getByLabel('Thay tất cả').uncheck()
   await dialog.getByRole('button', { name: 'Gửi 8 ngày' }).click()
   await page.getByText('Đã gửi 8 ngày làm cho nhân viên.').waitFor()
   assert.deepEqual(await regsOf(full), ['04 09:00-17:00', '05 06:30-14:30', '06 06:30-14:30', '11 06:30-14:30', '12 06:30-14:30', '13 06:30-14:30', '20 09:00-21:00'])
   await openSend()
   await dialog.getByText('Không có ngày mới nào cần gửi. 8 ngày đã có sẵn đúng ca này.').waitFor()
-  assert.ok(await dialog.getByRole('button', { name: 'Gửi 0 ngày' }).isDisabled())
+  await dialog.getByLabel('Thay tất cả').uncheck(); assert.ok(await dialog.getByRole('button', { name: 'Gửi 0 ngày' }).isDisabled())
   await dialog.getByLabel('Thay tất cả').check()
   await dialog.getByRole('button', { name: 'Gửi 1 ngày' }).click()
   await page.getByText('trong đó thay 1 ngày đã đăng ký').waitFor()
@@ -277,6 +282,18 @@ try {
   await staff.goto(`${base}/#attendance`); await staff.getByText('06:30').first().waitFor({ state: 'attached' }).catch(() => {}); await staff.waitForTimeout(800)
   await staff.screenshot({ path: join(out, '6-staff.png'), fullPage: true })
   assert.equal(await staff.getByText('Lương dự kiến').count(), 0)
+  // Staff who registered at another branch are listed there without any click and cannot be removed there.
+  await page.route('**/api/attendance/registrations?*', async (route) => {
+    const real = await (await route.fetch()).json()
+    await route.fulfill({ json: [...real, { ...real[0], id: 'visit', userId: part.id, branchId: 'lotte-vt', workDate: '2027-01-28', startTime: '10:00', endTime: '15:00', status: 'approved' }, { ...real[0], id: 'clash', userId: away.id, branchId: 'lotte-vt', workDate: '2027-01-29', startTime: '08:00', endTime: '14:00', status: 'approved' }, { ...real[0], id: 'clash2', userId: away.id, branchId: 'lotte-vt', workDate: '2027-01-29', startTime: '13:00', endTime: '18:00', status: 'approved' }] })
+  })
+  await page.locator('.ws-bar select').first().selectOption('lotte-vt')
+  await cell(part, '28/01').getByText('10:00-15:00').waitFor()
+  await cell(part, '04/01').getByText('14:00-22:00').waitFor()
+  await page.getByText(`Đăng ký bị trùng giờ nên chưa hiện, hãy tự xếp: ${away.name} ngày 29/01.`).waitFor()
+  await line(part).locator('.ws-person').click(); await dialog.getByText(/có đăng ký ca tại .* ngày 28\/01/).waitFor()
+  assert.equal(await dialog.getByRole('button', { name: /Xóa/ }).count(), 0)
+  await dialog.getByRole('button', { name: 'Đóng' }).click()
   // Others never see the page.
   const other = await open(leader, { width: 1300, height: 800 })
   await other.goto(`${base}/#work-schedule`); await other.waitForTimeout(1500)

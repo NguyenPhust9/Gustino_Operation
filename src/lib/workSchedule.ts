@@ -101,7 +101,8 @@ export function branchShare(plan: DayPlan | undefined, branchId: string) {
 }
 
 /** Đổi ca đã duyệt bên Lịch đăng ký ca thành ô lịch. Chỉ đọc; ngày có ca trùng giờ được trả về ở `conflicts` để admin tự xếp. */
-export function planFromRegistrations(registrations: ShiftRegistration[]) {
+export type RegisteredShift = Pick<ShiftRegistration, 'userId' | 'workDate' | 'branchId' | 'startTime' | 'endTime' | 'status'>
+export function planFromRegistrations(registrations: RegisteredShift[]) {
   const days = new Map<string, WorkScheduleEntry>()
   for (const item of registrations) {
     if (item.status !== 'approved') continue
@@ -181,6 +182,16 @@ export async function fetchWorkSchedule(user: AppUser, filters: { branchId: stri
   return (await readAll((from, to) => client.from('work_schedule_entries').select(ENTRY_COLUMNS)
     .in('employee_id', ids).gte('work_date', filters.from).lte('work_date', filters.to)
     .order('employee_id').order('work_date').range(from, to))).map(mapEntry)
+}
+
+/** Ca nhân viên đã đăng ký ở mọi chi nhánh, gồm cả người đã nghỉ việc. Chỉ đọc các cột cần để vẽ lịch. */
+export async function fetchRegisteredShifts(user: AppUser, from: string, to: string): Promise<RegisteredShift[]> {
+  assertAdmin(user)
+  if (shouldUseLanApi(user) || !supabase) return apiJson<RegisteredShift[]>(`/attendance/registrations?from=${from}&to=${to}`, {}, { user })
+  const client = supabase
+  return (await readAll((start, end) => client.from('shift_registrations').select('user_id, work_date, branch_id, start_time, end_time, status')
+    .eq('status', 'approved').gte('work_date', from).lte('work_date', to).order('work_date').order('id').range(start, end)))
+    .map((row) => ({ userId: row.user_id, workDate: row.work_date, branchId: row.branch_id, startTime: row.start_time, endTime: row.end_time, status: row.status }))
 }
 
 const entryRow = (user: AppUser, entry: WorkScheduleEntry) => ({

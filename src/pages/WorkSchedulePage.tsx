@@ -6,7 +6,7 @@ import { addLocalDateKeyDays, localDateKey, localDateKeyWeekday } from '../lib/d
 import { isCurrentStaff } from '../lib/employmentStatus'
 import { KITCHEN_PAYROLL_BRANCH, payrollBranchId } from '../lib/payroll'
 import {
-  branchShare, calculateDay, compareWithRegistrations, sendWorkSchedule, clearWorkScheduleDay, DEFAULT_HOURS_PER_DAY, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchScheduleWages, fetchWorkSchedule,
+  branchShare, calculateDay, compareWithRegistrations, sendWorkSchedule, clearWorkScheduleDay, DEFAULT_HOURS_PER_DAY, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchRegisteredShifts, fetchScheduleWages, fetchWorkSchedule,
   planFromRegistrations, paidByHour, planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
   type DayPlan, type ScheduleWage, type SendDay, type WageGroup, type WorkScheduleEntry,
 } from '../lib/workSchedule'
@@ -43,7 +43,11 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   const [view, setView] = useState<'shift' | 'pay'>('shift')
   const [employees, setEmployees] = useState<EmployeeProfile[] | null>(null)
   const [shiftTimes, setShiftTimes] = useState<Array<{ branchId: string; time: string }>>([])
-  const [entries, setEntries] = useState<Record<string, WorkScheduleEntry>>({})
+  /** `saved` là ô admin tự xếp; `registered` là ca nhân viên đăng ký, luôn đọc mới và chỉ hiện ở ô admin chưa xếp. */
+  const [saved, setSaved] = useState<Record<string, WorkScheduleEntry>>({})
+  const [registered, setRegistered] = useState<Record<string, WorkScheduleEntry>>({})
+  const [conflicts, setConflicts] = useState<WorkScheduleEntry[]>([])
+  const entries = useMemo(() => ({ ...registered, ...saved }), [registered, saved])
   const [wages, setWages] = useState<ScheduleWage[]>([])
   const [revenue, setRevenue] = useState<{ key: string; days: Record<string, number>; error: string } | null>(null)
   const [added, setAdded] = useState<string[]>([])
@@ -53,7 +57,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   const [editing, setEditing] = useState<Editing | null>(null)
   const [wageOpen, setWageOpen] = useState(false)
   const [sendDays, setSendDays] = useState<SendDay[] | null>(null)
-  const [removing, setRemoving] = useState<{ id: string; name: string; away: boolean; plans: WorkScheduleEntry[] } | null>(null)
+  const [removing, setRemoving] = useState<{ id: string; name: string; away: boolean; registeredDays: string[]; plans: WorkScheduleEntry[] } | null>(null)
   const [copyWeek, setCopyWeek] = useState('')
   const [pending, setPending] = useState(0)
   const [error, setError] = useState('')
@@ -91,15 +95,29 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     let active = true
     setLoadedKey('')
     // Gồm cả người vừa thêm, để thấy lịch họ đã có ở chi nhánh khác và không xếp đè.
-    const employeeIds = employees.filter((employee) => payrollBranchId(employee) === branchId || added.includes(employee.id)).map((employee) => employee.id)
+    const own = new Set(employees.filter((employee) => payrollBranchId(employee) === branchId || added.includes(employee.id)).map((employee) => employee.id))
+    const known = new Set(employees.map((employee) => employee.id))
+    const here = (entry: WorkScheduleEntry) => entry.workDate.startsWith(period) && entry.segments.some((segment) => segment.branchId === branchId)
+    const byKey = (rows: WorkScheduleEntry[]) => Object.fromEntries(rows.map((row) => [keyOf(row.employeeId, row.workDate), row]))
     // Chờ các ô đang lưu xong rồi mới đọc lại, để không hiện dữ liệu cũ.
-    queue.current.then(() => fetchWorkSchedule(user, { branchId, employeeIds, from, to }))
-      .then((rows) => {
+    queue.current.then(async () => {
+      const shifts = await fetchRegisteredShifts(user, from, to)
+      const plan = planFromRegistrations(shifts.filter((shift) => known.has(shift.userId) && branches.some((branch) => branch.id === shift.branchId)))
+      // Người chỉ đăng ký ca ở đây cũng phải đọc đủ ô admin đã xếp cho họ ở nơi khác.
+      const employeeIds = [...new Set([...own, ...plan.entries.filter(here).map((entry) => entry.employeeId)])]
+      return { plan, rows: await fetchWorkSchedule(user, { branchId, employeeIds, from, to }) }
+    })
+      .then(({ plan, rows }) => {
         if (!active) return
-        setEntries(Object.fromEntries(rows.map((row) => [keyOf(row.employeeId, row.workDate), row])))
+        const savedRows = byKey(rows)
+        const shown = new Set([...own, ...Object.values({ ...byKey(plan.entries), ...savedRows }).filter(here).map((entry) => entry.employeeId)])
+        const visible = (entry: WorkScheduleEntry) => shown.has(entry.employeeId)
+        setSaved(byKey(rows.filter(visible)))
+        setRegistered(byKey(plan.entries.filter(visible)))
+        setConflicts(plan.conflicts.filter((entry) => here(entry) && !savedRows[keyOf(entry.employeeId, entry.workDate)]))
         setLoadedKey(scopeKey)
       })
-      .catch((reason) => { if (active) { setEntries({}); setError(errorText(reason, 'Không tải được lịch làm.')) } })
+      .catch((reason) => { if (active) { setSaved({}); setRegistered({}); setConflicts([]); setError(errorText(reason, 'Không tải được lịch làm.')) } })
     return () => { active = false }
   }, [employees, scopeKey, reload, added])
 
@@ -160,13 +178,14 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     const key = keyOf(employeeId, date)
     setNotice('')
     if (!plan) {
-      if (!entries[key]) return
-      setEntries((current) => { const next = { ...current }; delete next[key]; return next })
+      if (registered[key]) setNotice(`Ngày ${shortDate(date)} nhân viên đã đăng ký ca nên ô hiện ca đăng ký. Muốn cho nghỉ, hãy chọn OFF.`)
+      if (!saved[key]) return
+      setSaved((current) => { const next = { ...current }; delete next[key]; return next })
       enqueue(() => clearWorkScheduleDay(user, employeeId, date))
       return
     }
     const entry: WorkScheduleEntry = { ...plan, employeeId, workDate: date }
-    setEntries((current) => ({ ...current, [key]: entry }))
+    setSaved((current) => ({ ...current, [key]: entry }))
     enqueue(() => saveWorkSchedule(user, [entry]))
   }
 
@@ -182,7 +201,8 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   }
 
   function openPerson(id: string, name: string, away: boolean, plans: Array<WorkScheduleEntry | undefined>) {
-    setRemoving({ id, name, away, plans: plans.filter((plan): plan is WorkScheduleEntry => Boolean(plan?.segments.some((segment) => segment.branchId === branchId))) })
+    const atBranch = (plan?: WorkScheduleEntry) => Boolean(plan?.segments.some((segment) => segment.branchId === branchId))
+    setRemoving({ id, name, away, registeredDays: dates.filter((date) => atBranch(registered[keyOf(id, date)])), plans: plans.filter((plan): plan is WorkScheduleEntry => atBranch(plan)) })
   }
 
   function clickCell(employeeId: string, date: string) {
@@ -203,34 +223,16 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       }
     }
     if (!copies.length) { setNotice('Không có ô nào để chép: tuần trước chưa có lịch, hoặc tuần này đã xếp hết.'); return }
-    setEntries((current) => ({ ...current, ...Object.fromEntries(copies.map((entry) => [keyOf(entry.employeeId, entry.workDate), entry])) }))
+    setSaved((current) => ({ ...current, ...Object.fromEntries(copies.map((entry) => [keyOf(entry.employeeId, entry.workDate), entry])) }))
     enqueue(async () => { if (await fillEmptyWorkSchedule(user, copies) < copies.length) setReload((value) => value + 1) })
     setNotice(`Đã chép ${copies.length} ô từ tuần trước. Ô đã xếp sẵn được giữ nguyên.`)
   }
 
-  function importRegistrations() {
-    setNotice('')
-    enqueue(async () => {
-      const known = new Map((employees || []).map((employee) => [employee.id, employee.name]))
-      // Đọc mọi chi nhánh để ngày làm hai nơi vẫn đủ ca, rồi giữ những ngày có ca tại chi nhánh đang xem.
-      const registrations = (await fetchShiftRegistrations(user, { from: dates[0], to })).filter((item) => known.has(item.userId))
-      const here = (entry: WorkScheduleEntry) => entry.segments.some((segment) => segment.branchId === branchId)
-      const plan = planFromRegistrations(registrations)
-      const found = plan.entries.filter(here), conflicts = plan.conflicts.filter(here)
-      if (scopeRef.current !== scopeKey) return
-      const saved = await fillEmptyWorkSchedule(user, found)
-      if (scopeRef.current !== scopeKey) return
-      setReload((value) => value + 1)
-      const skipped = conflicts.length ? ` Chưa lấy ${conflicts.map((entry) => `${known.get(entry.employeeId)} ngày ${shortDate(entry.workDate)}`).join(', ')} vì đăng ký bị trùng giờ, hãy tự xếp.` : ''
-      setNotice(`${!found.length ? `Tháng ${period.slice(5)}/${period.slice(0, 4)} chưa có ca đăng ký nào đã duyệt tại ${branchName(branchId)}.` : saved ? `Đã lấy ${saved} ô từ lịch đăng ký ca. Ô đã xếp sẵn được giữ nguyên.` : 'Không có ô mới để lấy: các ngày có đăng ký đều đã xếp lịch.'}${skipped}`)
-    })
-  }
-
-  /** Đọc ca đăng ký mới nhất rồi mở bảng xem trước. Chưa ghi gì cho tới khi admin bấm gửi. */
+  /** Chỉ gửi ô admin tự xếp; ô theo ca đăng ký thì nhân viên đã có sẵn. Đọc ca đăng ký mới nhất rồi mở bảng xem trước. Chưa ghi gì cho tới khi admin bấm gửi. */
   function prepareSend() {
     setNotice('')
-    const plans = rows.flatMap((row) => isCurrentStaff(row.employee) ? row.plans.filter((plan): plan is WorkScheduleEntry => Boolean(plan && plan.workDate >= today)) : [])
-    if (!plans.length) { setNotice('Không có lịch nào để gửi. Chỉ gửi được lịch từ hôm nay trở đi.'); return }
+    const plans = rows.flatMap((row) => isCurrentStaff(row.employee) ? row.plans.filter((plan): plan is WorkScheduleEntry => Boolean(plan && plan.workDate >= today && saved[keyOf(plan.employeeId, plan.workDate)])) : [])
+    if (!plans.length) { setNotice('Chưa có gì cần gửi: từ hôm nay trở đi bạn chưa xếp hay sửa ca nào.'); return }
     const start = plans.reduce((min, plan) => plan.workDate < min ? plan.workDate : min, to)
     enqueue(async () => {
       const [registrations, records] = await Promise.all([fetchShiftRegistrations(user, { from: start, to }), fetchAttendanceRecords(user, { from: start, to })])
@@ -262,7 +264,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
 
   return <section className="work-schedule">
     <header className="ws-head">
-      <div><h1>Xếp lịch làm</h1><p>Chỉ admin thấy trang này. Nhân viên chỉ thấy ca sau khi bạn bấm Gửi lịch cho nhân viên. Không làm đổi chấm công hay phiếu lương.</p></div>
+      <div><h1>Xếp lịch làm</h1><p>Ca nhân viên đăng ký tự hiện trong bảng. Bạn xếp hoặc sửa ca xong thì bấm Gửi lịch cho nhân viên để họ thấy. Không làm đổi chấm công hay phiếu lương.</p></div>
       <span className="ws-status" role="status">{pending > 0 ? 'Đang lưu…' : loading ? error ? 'Chưa tải được' : 'Đang tải…' : 'Đã lưu'}</span>
     </header>
 
@@ -286,6 +288,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
 
     {error && <p className="ws-message error" role="alert">{error}</p>}
     {notice && <p className="ws-message">{notice}</p>}
+    {!loading && conflicts.length > 0 && <p className="ws-message warn">Đăng ký bị trùng giờ nên chưa hiện, hãy tự xếp: {conflicts.map((entry) => `${employees?.find((employee) => employee.id === entry.employeeId)?.name || ''} ngày ${shortDate(entry.workDate)}`).join(', ')}.</p>}
 
     {view === 'shift' && <>
       <div className="ws-brushes" role="group" aria-label="Chọn ca để xếp">
@@ -295,9 +298,8 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
         {customBrush && <button type="button" aria-pressed="true" onClick={() => setBrush(null)}>Ca vừa chép: {(brush as DayPlan).segments.map((segment) => `${segment.start}-${segment.end}`).join(' + ') || (brush as DayPlan).status}</button>}
         <button type="button" aria-pressed={brush === ERASE} onClick={() => setBrush(ERASE)}>Xóa ô</button>
       </div>
-      <p className="ws-hint">{brush === null ? 'Bấm vào một ô để nhập giờ, chia 2 ca, đổi chi nhánh hoặc ghi tăng ca. Muốn xếp nhanh, chọn một ca ở trên rồi bấm lần lượt vào các ô.' : brush === ERASE ? 'Bấm vào ô nào thì xóa lịch ô đó.' : 'Bấm vào ô nào thì điền ca đang chọn vào ô đó, thay cho lịch cũ của ô.'}</p>
+      <p className="ws-hint">{brush === null ? 'Bấm vào một ô để nhập giờ, chia 2 ca, đổi chi nhánh hoặc ghi tăng ca. Muốn xếp nhanh, chọn một ca ở trên rồi bấm lần lượt vào các ô.' : brush === ERASE ? 'Bấm vào ô nào thì bỏ ca bạn đã xếp ở ô đó. Ca nhân viên tự đăng ký vẫn hiện, muốn cho nghỉ hãy chọn OFF.' : 'Bấm vào ô nào thì điền ca đang chọn vào ô đó, thay cho lịch cũ của ô.'}</p>
       <div className="ws-bar ws-tools">
-        <button type="button" className="ws-button" disabled={loading || pending > 0} onClick={importRegistrations}>Lấy từ lịch đăng ký ca</button>
         <label>Chép từ tuần trước sang<select value={copyWeek} onChange={(event) => setCopyWeek(event.target.value)}><option value="">Chọn tuần…</option>{weeks.map((week) => <option key={week.monday} value={week.monday}>{shortDate(week.days[0])} - {shortDate(week.days[week.days.length - 1])}</option>)}</select></label>
         <button type="button" className="ws-button" disabled={!copyWeek || loading} onClick={copyPreviousWeek}>Chép vào ô trống</button>
         <label>Thêm người chi nhánh khác<select value="" onChange={(event) => { if (event.target.value) setAdded((current) => [...current, event.target.value]) }}><option value="">Chọn nhân viên…</option>{(employees || []).filter((employee) => isCurrentStaff(employee) && !people.some((person) => person.employee.id === employee.id)).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}{payrollBranchId(employee) ? ` - ${branchName(payrollBranchId(employee))}` : ''}</option>)}</select></label>
@@ -354,15 +356,15 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       onSave={(plan) => { savePlan(editing.employeeId, editing.date, plan); setEditing(null) }}
       onCopy={(plan) => { setBrush({ ...plan, extraHours: 0, note: '' }); setEditing(null) }} />}
     {removing && <Dialog label={removing.name} onClose={() => setRemoving(null)}>
-      <form onSubmit={(event) => { event.preventDefault(); if (removing.away) removePerson(removing.id, removing.plans) }}>
+      <form onSubmit={(event) => { event.preventDefault(); if (removing.away && !removing.registeredDays.length) removePerson(removing.id, removing.plans) }}>
         <h2>{removing.name}</h2>
-        {!removing.away ? <p>Bạn này thuộc {branchName(branchId)} nên luôn có tên trong bảng. Muốn bỏ thì đổi chi nhánh hoặc đánh dấu nghỉ việc trong Nhân sự.</p> : !removing.plans.length ? <p>Chưa xếp ca nào tại {branchName(branchId)} trong tháng này.</p> : <><p>Sẽ xóa ca đã xếp tại {branchName(branchId)} trong tháng {period.slice(5)}/{period.slice(0, 4)}, {removing.plans.length} ngày: {removing.plans.map((plan) => shortDate(plan.workDate)).join(', ')}.</p>
+        {!removing.away ? <p>Bạn này thuộc {branchName(branchId)} nên luôn có tên trong bảng. Muốn bỏ thì đổi chi nhánh hoặc đánh dấu nghỉ việc trong Nhân sự.</p> : removing.registeredDays.length ? <p>Bạn này có đăng ký ca tại {branchName(branchId)} ngày {removing.registeredDays.map(shortDate).join(', ')} nên tự có tên trong bảng. Muốn bỏ thì xóa ca đó trong Lịch đăng ký ca.</p> : !removing.plans.length ? <p>Chưa xếp ca nào tại {branchName(branchId)} trong tháng này.</p> : <><p>Sẽ xóa ca đã xếp tại {branchName(branchId)} trong tháng {period.slice(5)}/{period.slice(0, 4)}, {removing.plans.length} ngày: {removing.plans.map((plan) => shortDate(plan.workDate)).join(', ')}.</p>
         <p>Ca ở chi nhánh khác được giữ nguyên. Ca đã gửi cho nhân viên vẫn còn trong Lịch đăng ký ca, cần xóa riêng bên đó.</p></>}
-        <div className="ws-dialog-actions"><button type="button" className="ws-button" onClick={() => setRemoving(null)}>Đóng</button>{removing.away && <button type="submit" className="ws-button danger">{removing.plans.length ? `Xóa ${removing.plans.length} ngày và bỏ khỏi bảng` : 'Xóa khỏi bảng'}</button>}</div>
+        <div className="ws-dialog-actions"><button type="button" className="ws-button" onClick={() => setRemoving(null)}>Đóng</button>{removing.away && !removing.registeredDays.length && <button type="submit" className="ws-button danger">{removing.plans.length ? `Xóa ${removing.plans.length} ngày và bỏ khỏi bảng` : 'Xóa khỏi bảng'}</button>}</div>
       </form>
     </Dialog>}
     {sendDays && <SendDialog user={user} days={sendDays} period={period} nameOf={(id) => rows.find((row) => row.employee.id === id)?.employee.name || ''} branchName={branchName} onClose={() => setSendDays(null)}
-      onSent={(message) => { setSendDays(null); setNotice(message) }} />}
+      onSent={(message) => { setSendDays(null); setNotice(message); setReload((value) => value + 1) }} />}
     {wageOpen && employees && <WageDialog user={user} period={period} wages={wages} people={rows.map((row) => ({ id: row.employee.id, name: row.employee.name, group: row.group }))} onClose={() => setWageOpen(false)}
       onSaved={(saved) => { setWages((current) => [...current.filter((wage) => !saved.some((item) => item.scope === wage.scope && item.period === wage.period)), ...saved]); setWageOpen(false); setNotice('Đã lưu mức lương.') }} />}
   </section>
@@ -433,7 +435,7 @@ function CellEditor({ name, hourly, hoursPerDay, date, branchId, branches, prese
 }
 
 function SendDialog({ user, days, period, nameOf, branchName, onClose, onSent }: { user: AppUser; days: SendDay[]; period: string; nameOf: (id: string) => string; branchName: (id: string) => string; onClose: () => void; onSent: (message: string) => void }) {
-  const [replace, setReplace] = useState<Set<string>>(new Set())
+  const [replace, setReplace] = useState<Set<string>>(() => new Set(days.filter((day) => day.state === 'different').map((day) => keyOf(day.plan.employeeId, day.plan.workDate))))
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const of = (state: SendDay['state']) => days.filter((day) => day.state === state)
@@ -460,7 +462,7 @@ function SendDialog({ user, days, period, nameOf, branchName, onClose, onSent }:
       <p className="ws-hours">{fresh.length ? `${fresh.length} ngày mới sẽ được gửi cho ${new Set(fresh.map((day) => day.plan.employeeId)).size} người.` : 'Không có ngày mới nào cần gửi.'}{of('same').length ? ` ${of('same').length} ngày đã có sẵn đúng ca này.` : ''}</p>
       {different.length > 0 && <>
         <h3>Đã đăng ký khác với lịch bạn xếp ({different.length})</h3>
-        <p>Đánh dấu ngày nào muốn thay bằng lịch bạn xếp. Không đánh dấu thì giữ ca nhân viên đã đăng ký.</p>
+        <p>Các ngày đánh dấu sẽ thay bằng lịch bạn xếp. Bỏ đánh dấu ngày nào thì giữ ca nhân viên đã đăng ký.</p>
         <label className="ws-check"><input type="checkbox" checked={replace.size === different.length} onChange={(event) => setReplace(event.target.checked ? new Set(different.map(dayKey)) : new Set())} /><span>Thay tất cả</span></label>
         <div className="ws-send-list">{different.map((day) => <label className="ws-check" key={dayKey(day)}><input type="checkbox" checked={replace.has(dayKey(day))} onChange={() => setReplace((current) => { const next = new Set(current); if (!next.delete(dayKey(day))) next.add(dayKey(day)); return next })} /><span><strong>{nameOf(day.plan.employeeId)}, {shortDate(day.plan.workDate)}</strong> Đang đăng ký {registered(day)}, bạn xếp {planned(day)}</span></label>)}</div>
       </>}
