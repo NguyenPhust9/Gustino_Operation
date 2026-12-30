@@ -111,6 +111,24 @@ export function planFromRegistrations(registrations: ShiftRegistration[]) {
   return { entries, conflicts }
 }
 
+export type SendState = 'new' | 'same' | 'different' | 'attended' | 'branch' | 'off'
+export interface SendDay { plan: WorkScheduleEntry; current: ShiftRegistration[]; state: SendState }
+
+/** So lịch đã xếp với ca nhân viên đã đăng ký. Cùng quy tắc với hàm admin_send_work_schedule trên máy chủ. */
+export function compareWithRegistrations(plans: WorkScheduleEntry[], registrations: ShiftRegistration[], attendedIds: Set<string>, employees: EmployeeProfile[]): SendDay[] {
+  const people = new Map(employees.map((employee) => [employee.id, employee]))
+  const text = (items: Array<{ start: string; end: string; branchId: string }>) => items.map((item) => `${item.start}-${item.end}@${item.branchId}`).sort().join('|')
+  return plans.flatMap((plan): SendDay[] => {
+    const current = registrations.filter((item) => item.userId === plan.employeeId && item.workDate === plan.workDate && item.status !== 'rejected').sort((a, b) => a.startTime.localeCompare(b.startTime))
+    if (plan.status === 'OFF') return current.length ? [{ plan, current, state: 'off' }] : []
+    const person = people.get(plan.employeeId)
+    const state: SendState = !person?.canRoamBranches && plan.segments.some((segment) => segment.branchId !== person?.branchId) ? 'branch'
+      : text(plan.segments) === text(current.map((item) => ({ start: item.startTime.slice(0, 5), end: item.endTime.slice(0, 5), branchId: item.branchId }))) ? 'same'
+        : current.some((item) => attendedIds.has(item.id)) ? 'attended' : current.length ? 'different' : 'new'
+    return [{ plan, current, state }]
+  })
+}
+
 function assertAdmin(user: AppUser) {
   if (user.role !== 'admin') throw new Error('Chỉ Admin hệ thống được xếp lịch làm.')
 }
@@ -185,6 +203,16 @@ export async function fillEmptyWorkSchedule(user: AppUser, entries: WorkSchedule
   const { data, error } = await supabase.from('work_schedule_entries').upsert(entries.map((entry) => entryRow(user, entry)), { onConflict: 'employee_id,work_date', ignoreDuplicates: true }).select('employee_id')
   if (error) throw readable(error)
   return (data || []).length
+}
+
+export interface SendResult { sent: number; replaced: number; same: number; skipped: Array<{ employeeId: string; workDate: string; reason: string }> }
+/** Đưa lịch đã xếp sang Lịch đăng ký ca. Ngày đã đăng ký khác chỉ thay khi `replace` là true. */
+export async function sendWorkSchedule(user: AppUser, days: Array<{ employeeId: string; workDate: string; replace: boolean }>): Promise<SendResult> {
+  assertAdmin(user)
+  if (shouldUseLanApi(user) || !supabase) return apiJson<SendResult>('/work-schedule/send', { method: 'POST', body: JSON.stringify({ days }) }, { user })
+  const { data, error } = await supabase.rpc('admin_send_work_schedule', { p_days: days })
+  if (error) throw error.code === 'PGRST202' ? new Error('Máy chủ chưa có chức năng gửi lịch. Hãy cập nhật database trước.') : readable(error)
+  return data as SendResult
 }
 
 export async function clearWorkScheduleDay(user: AppUser, employeeId: string, workDate: string): Promise<void> {

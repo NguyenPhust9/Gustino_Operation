@@ -910,6 +910,30 @@ async function handleApi(request, response, url) {
     return json(response, 200, { ok: true })
   }
 
+  // Bản thu gọn của hàm admin_send_work_schedule trên Supabase.
+  if (url.pathname === '/api/work-schedule/send' && request.method === 'POST') {
+    const user = actor(request)
+    if (!user.authenticated || user.role !== 'admin') return json(response, 403, { error: 'Chỉ Admin hệ thống được gửi lịch cho nhân viên.' })
+    const result = { sent: 0, replaced: 0, same: 0, skipped: [] }
+    const text = (items) => items.map((item) => `${item.start}-${item.end}@${item.branchId}`).sort().join('|')
+    for (const day of (await body(request)).days || []) {
+      const ofDay = (item) => item.userId === day.employeeId && item.workDate === day.workDate
+      const plan = (store.workScheduleEntries || []).find((item) => item.employeeId === day.employeeId && item.workDate === day.workDate)
+      const person = store.profiles.find((item) => item.id === day.employeeId)
+      const current = store.shiftRegistrations.filter((item) => ofDay(item) && item.status !== 'rejected')
+      const reason = day.workDate < currentVietnamDateKey() ? 'past' : plan?.status !== 'work' ? 'no_plan' : !person || person.active === false ? 'inactive'
+        : plan.segments.some((segment) => segment.branchId !== person.branchId) ? 'branch' : ''
+      if (!reason && text(plan.segments) === text(current.map((item) => ({ start: item.startTime, end: item.endTime, branchId: item.branchId })))) { result.same += 1; continue }
+      const blocked = reason || (current.some((item) => store.attendanceRecords.some((record) => record.shiftRegistrationId === item.id)) ? 'attended' : current.length && !day.replace ? 'different' : '')
+      if (blocked) { result.skipped.push({ employeeId: day.employeeId, workDate: day.workDate, reason: blocked }); continue }
+      store.shiftRegistrations = store.shiftRegistrations.filter((item) => !ofDay(item))
+      store.shiftRegistrations.unshift(...plan.segments.map((segment, index) => ({ id: randomUUID(), userId: person.id, userName: person.name, employmentType: person.employmentType, positionTitle: person.positionTitle, branchId: segment.branchId, workDate: day.workDate, startTime: segment.start, endTime: segment.end, status: 'approved', note: index ? 'Ca bổ sung trong ngày' : 'Ca tùy chỉnh', createdAt: new Date().toISOString() })))
+      result[current.length ? 'replaced' : 'sent'] += 1
+    }
+    await persist()
+    return json(response, 200, result)
+  }
+
   // Lịch làm do admin xếp: kho riêng, không liên quan đăng ký ca/chấm công/lương.
   if (url.pathname === '/api/work-schedule' || url.pathname === '/api/work-schedule/wages') {
     const user = actor(request)

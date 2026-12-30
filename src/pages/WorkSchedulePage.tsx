@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fetchEmployees, fetchShiftRegistrations, fetchWorkShifts } from '../lib/attendance'
+import { fetchAttendanceRecords, fetchEmployees, fetchShiftRegistrations, fetchWorkShifts } from '../lib/attendance'
 import { employeePositionLabel } from '../lib/access'
 import { useConfiguredBranches } from '../lib/branches'
 import { addLocalDateKeyDays, localDateKey, localDateKeyWeekday } from '../lib/dates'
 import { isCurrentStaff } from '../lib/employmentStatus'
 import { KITCHEN_PAYROLL_BRANCH, payrollBranchId } from '../lib/payroll'
 import {
-  branchShare, calculateDay, clearWorkScheduleDay, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchScheduleWages, fetchWorkSchedule,
+  branchShare, calculateDay, compareWithRegistrations, sendWorkSchedule, clearWorkScheduleDay, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchScheduleWages, fetchWorkSchedule,
   planFromRegistrations, planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
-  type DayPlan, type ScheduleWage, type WageGroup, type WorkScheduleEntry,
+  type DayPlan, type ScheduleWage, type SendDay, type WageGroup, type WorkScheduleEntry,
 } from '../lib/workSchedule'
 import { buildWorkScheduleWorkbook, planTone } from '../lib/workScheduleWorkbook'
 import type { AppUser, EmployeeProfile } from '../types'
@@ -52,6 +52,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   const [brush, setBrush] = useState<Brush>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [wageOpen, setWageOpen] = useState(false)
+  const [sendDays, setSendDays] = useState<SendDay[] | null>(null)
   const [copyWeek, setCopyWeek] = useState('')
   const [pending, setPending] = useState(0)
   const [error, setError] = useState('')
@@ -209,6 +210,19 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     })
   }
 
+  /** Đọc ca đăng ký mới nhất rồi mở bảng xem trước. Chưa ghi gì cho tới khi admin bấm gửi. */
+  function prepareSend() {
+    setNotice('')
+    const plans = rows.flatMap((row) => isCurrentStaff(row.employee) ? row.plans.filter((plan): plan is WorkScheduleEntry => Boolean(plan && plan.workDate >= today)) : [])
+    if (!plans.length) { setNotice('Không có lịch nào để gửi. Chỉ gửi được lịch từ hôm nay trở đi.'); return }
+    const start = plans.reduce((min, plan) => plan.workDate < min ? plan.workDate : min, to)
+    enqueue(async () => {
+      const [registrations, records] = await Promise.all([fetchShiftRegistrations(user, { from: start, to }), fetchAttendanceRecords(user, { from: start, to })])
+      if (scopeRef.current !== scopeKey) return
+      setSendDays(compareWithRegistrations(plans, registrations, new Set(records.map((record) => record.shiftRegistrationId)), employees || []))
+    })
+  }
+
   async function exportExcel() {
     try {
       const workbook = await buildWorkScheduleWorkbook({
@@ -232,7 +246,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
 
   return <section className="work-schedule">
     <header className="ws-head">
-      <div><h1>Xếp lịch làm</h1><p>Lịch dự kiến, chỉ admin thấy. Không làm đổi đăng ký ca, chấm công hay phiếu lương.</p></div>
+      <div><h1>Xếp lịch làm</h1><p>Chỉ admin thấy trang này. Nhân viên chỉ thấy ca sau khi bạn bấm Gửi lịch cho nhân viên. Không làm đổi chấm công hay phiếu lương.</p></div>
       <span className="ws-status" role="status">{pending > 0 ? 'Đang lưu…' : loading ? error ? 'Chưa tải được' : 'Đang tải…' : 'Đã lưu'}</span>
     </header>
 
@@ -249,7 +263,8 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       </div>
       <div className="ws-actions">
         <button type="button" className="ws-button" onClick={() => setWageOpen(true)} disabled={!employees}>Nhập mức lương</button>
-        <button type="button" className="ws-button primary" onClick={() => void exportExcel()} disabled={loading || !rows.length}>Xuất Excel</button>
+        <button type="button" className="ws-button" onClick={() => void exportExcel()} disabled={loading || !rows.length}>Xuất Excel</button>
+        <button type="button" className="ws-button primary" onClick={prepareSend} disabled={loading || pending > 0 || !rows.length}>Gửi lịch cho nhân viên</button>
       </div>
     </div>
 
@@ -266,7 +281,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       </div>
       <p className="ws-hint">{brush === null ? 'Bấm vào một ô để nhập giờ, chia 2 ca, đổi chi nhánh hoặc ghi tăng ca. Muốn xếp nhanh, chọn một ca ở trên rồi bấm lần lượt vào các ô.' : brush === ERASE ? 'Bấm vào ô nào thì xóa lịch ô đó.' : 'Bấm vào ô nào thì điền ca đang chọn vào ô đó, thay cho lịch cũ của ô.'}</p>
       <div className="ws-bar ws-tools">
-        <button type="button" className="ws-button primary" disabled={loading || pending > 0} onClick={importRegistrations}>Lấy từ lịch đăng ký ca</button>
+        <button type="button" className="ws-button" disabled={loading || pending > 0} onClick={importRegistrations}>Lấy từ lịch đăng ký ca</button>
         <label>Chép từ tuần trước sang<select value={copyWeek} onChange={(event) => setCopyWeek(event.target.value)}><option value="">Chọn tuần…</option>{weeks.map((week) => <option key={week.monday} value={week.monday}>{shortDate(week.days[0])} - {shortDate(week.days[week.days.length - 1])}</option>)}</select></label>
         <button type="button" className="ws-button" disabled={!copyWeek || loading} onClick={copyPreviousWeek}>Chép vào ô trống</button>
         <label>Thêm người chi nhánh khác<select value="" onChange={(event) => { if (event.target.value) setAdded((current) => [...current, event.target.value]) }}><option value="">Chọn nhân viên…</option>{(employees || []).filter((employee) => isCurrentStaff(employee) && !people.some((person) => person.employee.id === employee.id)).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}{payrollBranchId(employee) ? ` - ${branchName(payrollBranchId(employee))}` : ''}</option>)}</select></label>
@@ -322,6 +337,8 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       plan={entries[keyOf(editing.employeeId, editing.date)]} onClose={() => setEditing(null)}
       onSave={(plan) => { savePlan(editing.employeeId, editing.date, plan); setEditing(null) }}
       onCopy={(plan) => { setBrush({ ...plan, extraHours: 0, note: '' }); setEditing(null) }} />}
+    {sendDays && <SendDialog user={user} days={sendDays} period={period} nameOf={(id) => rows.find((row) => row.employee.id === id)?.employee.name || ''} branchName={branchName} onClose={() => setSendDays(null)}
+      onSent={(message) => { setSendDays(null); setNotice(message) }} />}
     {wageOpen && employees && <WageDialog user={user} period={period} wages={wages} people={rows.map((row) => ({ id: row.employee.id, name: row.employee.name, group: row.group }))} onClose={() => setWageOpen(false)}
       onSaved={(saved) => { setWages((current) => [...current.filter((wage) => !saved.some((item) => item.scope === wage.scope && item.period === wage.period)), ...saved]); setWageOpen(false); setNotice('Đã lưu mức lương.') }} />}
   </section>
@@ -387,6 +404,47 @@ function CellEditor({ name, group, date, branchId, branches, presets, plan, onCl
         <button type="button" className="ws-button" onClick={onClose}>Đóng</button>
         <button type="submit" className="ws-button primary">Lưu</button>
       </div>
+    </form>
+  </Dialog>
+}
+
+function SendDialog({ user, days, period, nameOf, branchName, onClose, onSent }: { user: AppUser; days: SendDay[]; period: string; nameOf: (id: string) => string; branchName: (id: string) => string; onClose: () => void; onSent: (message: string) => void }) {
+  const [replace, setReplace] = useState<Set<string>>(new Set())
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState('')
+  const of = (state: SendDay['state']) => days.filter((day) => day.state === state)
+  const dayKey = (day: SendDay) => keyOf(day.plan.employeeId, day.plan.workDate)
+  const fresh = of('new'), different = of('different')
+  const total = fresh.length + replace.size
+  const planned = (day: SendDay) => day.plan.segments.map((segment) => `${segment.start}-${segment.end}`).join(' + ')
+  const registered = (day: SendDay) => day.current.map((item) => `${item.startTime.slice(0, 5)}-${item.endTime.slice(0, 5)}${day.plan.segments.some((segment) => segment.branchId !== item.branchId) ? ` (${branchName(item.branchId)})` : ''}`).join(' + ')
+  const list = (state: SendDay['state'], title: string, text: (day: SendDay) => string) => of(state).length > 0 && <><h3>{title}</h3><ul>{of(state).map((day) => <li key={dayKey(day)}><strong>{nameOf(day.plan.employeeId)}, {shortDate(day.plan.workDate)}</strong> {text(day)}</li>)}</ul></>
+
+  async function send() {
+    setSending(true); setError('')
+    try {
+      const chosen = [...fresh, ...different.filter((day) => replace.has(dayKey(day)))]
+      const result = await sendWorkSchedule(user, chosen.map((day) => ({ employeeId: day.plan.employeeId, workDate: day.plan.workDate, replace: day.state === 'different' })))
+      const skipped = result.skipped.length ? ` Có ${result.skipped.length} ngày chưa gửi được vì ca vừa thay đổi: ${result.skipped.map((item) => `${nameOf(item.employeeId)} ${shortDate(item.workDate)}`).join(', ')}. Bấm gửi lại để xem.` : ''
+      onSent(`Đã gửi ${result.sent + result.replaced} ngày làm cho nhân viên${result.replaced ? `, trong đó thay ${result.replaced} ngày đã đăng ký` : ''}.${skipped}`)
+    } catch (reason) { setError(errorText(reason, 'Không gửi được lịch.')); setSending(false) }
+  }
+
+  return <Dialog label="Gửi lịch cho nhân viên" wide onClose={() => { if (!sending) onClose() }}>
+    <form className="ws-send" onSubmit={(event) => { event.preventDefault(); void send() }}>
+      <h2>Gửi lịch cho nhân viên</h2><p>Lịch tháng {period.slice(5)}/{period.slice(0, 4)}{localDateKey().startsWith(period) ? ', từ hôm nay trở đi' : ''}. Nhân viên sẽ thấy trong Lịch đăng ký ca và chấm công theo ca đó.</p>
+      <p className="ws-hours">{fresh.length ? `${fresh.length} ngày mới sẽ được gửi cho ${new Set(fresh.map((day) => day.plan.employeeId)).size} người.` : 'Không có ngày mới nào cần gửi.'}{of('same').length ? ` ${of('same').length} ngày đã có sẵn đúng ca này.` : ''}</p>
+      {different.length > 0 && <>
+        <h3>Đã đăng ký khác với lịch bạn xếp ({different.length})</h3>
+        <p>Đánh dấu ngày nào muốn thay bằng lịch bạn xếp. Không đánh dấu thì giữ ca nhân viên đã đăng ký.</p>
+        <label className="ws-check"><input type="checkbox" checked={replace.size === different.length} onChange={(event) => setReplace(event.target.checked ? new Set(different.map(dayKey)) : new Set())} /><span>Thay tất cả</span></label>
+        <div className="ws-send-list">{different.map((day) => <label className="ws-check" key={dayKey(day)}><input type="checkbox" checked={replace.has(dayKey(day))} onChange={() => setReplace((current) => { const next = new Set(current); if (!next.delete(dayKey(day))) next.add(dayKey(day)); return next })} /><span><strong>{nameOf(day.plan.employeeId)}, {shortDate(day.plan.workDate)}</strong> Đang đăng ký {registered(day)}, bạn xếp {planned(day)}</span></label>)}</div>
+      </>}
+      {list('attended', 'Đã chấm công nên giữ nguyên', (day) => `Đang làm ca ${registered(day)}`)}
+      {list('branch', 'Chưa gửi được vì khác chi nhánh trong hồ sơ', (day) => `Xếp tại ${[...new Set(day.plan.segments.map((segment) => branchName(segment.branchId)))].join(', ')}. Cần đổi chi nhánh của bạn này trong Nhân sự trước.`)}
+      {list('off', 'Bạn xếp OFF nhưng nhân viên đã đăng ký ca', (day) => `Ca ${registered(day)} vẫn còn. Nếu cho nghỉ, hãy xóa ca này trong Lịch đăng ký ca.`)}
+      {error && <p className="ws-message error" role="alert">{error}</p>}
+      <div className="ws-dialog-actions"><button type="button" className="ws-button" disabled={sending} onClick={onClose}>Đóng</button><button type="submit" className="ws-button primary" disabled={sending || !total}>{sending ? 'Đang gửi…' : `Gửi ${total} ngày`}</button></div>
     </form>
   </Dialog>
 }
