@@ -24,8 +24,14 @@ export function usesBillCommission(branchId: string, date: string, settings = po
   return date >= BILL_COMMISSION_START && (DECEMBER_BILL_POLICIES.some((row) => row.branchId === branchId)
     || settings.some((row) => row.branchId === branchId && row.month <= date.slice(0, 7)))
 }
+/** The month's own target, otherwise the latest earlier month's. Keep in sync with public.my_bill_commissions (migration 20270101000100). */
+export function effectiveBillPolicy(branchId: string, date: string, settings = policies) {
+  const month = date.slice(0, 7)
+  return settings.filter((row) => row.branchId === branchId && row.month <= month)
+    .reduce<BillPolicy | undefined>((latest, row) => !latest || row.month > latest.month ? row : latest, undefined)
+}
 export function branchBillTarget(branchId: string, date: string, settings = policies) {
-  return settings.find((row) => row.branchId === branchId && row.month === date.slice(0, 7))?.dailyTarget || 0
+  return effectiveBillPolicy(branchId, date, settings)?.dailyTarget || 0
 }
 // Keep in sync with public.chestnut_bag_commission (migration 20261226000100).
 const BAG_COMMISSION_BY_SIZE: Record<string, number> = { '110': 2000, '330': 5000, '500': 0, '1kg': 10000 }

@@ -41,7 +41,9 @@ assert.ok(calculated.every((r) => r.branchRevenue === 2000000 && r.qualified))
 assert.equal(bill.calculateBillCommissions(receipts)[1].commission, 0, 'Deleting the late bill removes eligibility for earlier bills')
 assert.equal(bill.calculateBillCommissions([...receipts, { ...other, branchId: 'gold-coast' }])[1].commission, 0, 'No cross branch gate')
 assert.equal(bill.calculateBillCommissions([...receipts, { ...other, businessDate: '2026-12-10' }])[1].commission, 0, 'No cross day gate')
-assert.equal(bill.calculateBillCommissions([{ ...other, totalAmount: 9000000, businessDate: '2027-01-01' }])[0].commission, 0, 'No automatic carry to January')
+assert.equal(bill.calculateBillCommissions([{ ...other, totalAmount: 9000000, businessDate: '2027-01-01', lines: [line('chestnut-110', 1, 33000)] }])[0].commission, 2000, 'January reuses December target')
+const carried = [{ branchId: 'x', month: '2027-03', dailyTarget: 3 }, { branchId: 'x', month: '2026-12', dailyTarget: 1 }, { branchId: 'y', month: '2027-01', dailyTarget: 9 }]
+assert.deepEqual(['2026-11-30', '2026-12-31', '2027-02-28', '2027-03-01', '2028-01-01'].map((date) => bill.branchBillTarget('x', date, carried)), [0, 1, 1, 3, 3], 'Own month wins, else latest earlier month, never a later month or other branch')
 assert.equal(bill.calculateBillCommissions([{ ...other, totalAmount: 9000000, sellerId: undefined }])[0].commission, 0, 'Unassigned receipts qualify day but do not pay an employee')
 const user = { id: 'seller', name: 'A', role: 'staff', employmentType: 'part_time', branchId: 'gold-coast' }
 const reward = commission.calculatePersonalKpiReward(user, [], [...receipts, other], '2026-12-01', '2026-12-31')

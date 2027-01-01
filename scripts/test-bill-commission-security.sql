@@ -55,7 +55,11 @@ select public.assert_true((select sum(commission) = 0 from public.my_bill_commis
 reset role;
 update public.sales_receipts set business_date = '2027-01-01', total_amount = 5000000;
 set role authenticated;
-select public.assert_true((select sum(commission) = 0 from public.my_bill_commissions('2027-01-01','2027-01-31')), 'Missing January policy does not carry December');
+select public.assert_true((select count(*) = 6 and sum(commission) = 24000 and bool_and(qualified) from public.my_bill_commissions('2027-01-01','2027-01-31')), 'Missing January policy reuses December, without duplicate bills');
+reset role;
+insert into public.branch_bill_policies(branch_id, month, daily_target) values ('lotte-2310','2027-01',99000000), ('lotte-2310','2027-02',1);
+set role authenticated;
+select public.assert_true((select count(*) = 6 and sum(commission) = 0 from public.my_bill_commissions('2027-01-01','2027-01-31')), 'Own month target wins over earlier and later months');
 reset role;
 set role anon;
 do $$ begin

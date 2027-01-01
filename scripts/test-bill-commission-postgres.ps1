@@ -35,7 +35,7 @@ grant select on public.sales_receipts to authenticated;
 create policy own_receipts on public.sales_receipts for select to authenticated using (seller_id = auth.uid());
 '@ | Set-Content $fixturePath -Encoding utf8
   $connection = @('-X','-h','127.0.0.1','-p',"$port",'-U','qa_kpi','-d','postgres','-v','ON_ERROR_STOP=1')
-  foreach ($file in @($fixturePath, 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261226000100_chestnut_bag_commissions.sql', 'supabase/migrations/20261226000100_chestnut_bag_commissions.sql', 'scripts/test-bill-commission-security.sql')) {
+  foreach ($file in @($fixturePath, 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261209000200_branch_bill_commissions.sql', 'supabase/migrations/20261226000100_chestnut_bag_commissions.sql', 'supabase/migrations/20261226000100_chestnut_bag_commissions.sql', 'supabase/migrations/20270101000100_bill_target_carry_over.sql', 'supabase/migrations/20270101000100_bill_target_carry_over.sql', 'scripts/test-bill-commission-security.sql')) {
     & "$pgBin/psql.exe" @connection -f $file
     if ($LASTEXITCODE -ne 0) { throw "KPI PostgreSQL check failed: $file" }
   }

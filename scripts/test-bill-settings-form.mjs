@@ -10,7 +10,7 @@ const hooks={
 }
 let state={available:true,loaded:true,revision:1}, saved=3000000,writes=0,saveError=''
 const code=ts.transpileModule(readFileSync(new URL('../src/components/BillCommissionSettingsPanel.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText
-const mocks={react:hooks,'react/jsx-runtime':jsx,'../lib/billCommission':{branchBillTarget:(_branch,date)=>date.startsWith('2026-12')?saved:0},
+const mocks={react:hooks,'react/jsx-runtime':jsx,'../lib/billCommission':{branchBillTarget:()=>saved,effectiveBillPolicy:()=>({month:'2026-12',dailyTarget:saved})},
   '../lib/billCommissionSettings':{getBillSettingsSnapshot:()=>state,subscribeBillSettings:()=>()=>{},BILL_SETUP_MESSAGE:'Setup required',
     saveBillPolicy:async(_u,policy)=>{writes++;if(saveError)throw new Error(saveError);saved=policy.dailyTarget;state={...state,revision:state.revision+1}}}}
 const module={exports:{}}
@@ -22,7 +22,8 @@ function all(node=tree){if(!node||typeof node!=='object')return [];if(Array.isAr
 const get=(type,filter=()=>true)=>all().find((n)=>n.type===type&&filter(n))
 const input=()=>get('input',(n)=>n.props.type==='text')
 const month=()=>get('input',(n)=>n.props.type==='month')
-render();assert.equal(get('select').props.value,'')
+const now=new Date(),thisMonth=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`
+render();assert.equal(get('select').props.value,'');assert.equal(month().props.value,thisMonth<'2026-12'?'2026-12':thisMonth,'Defaults to current month')
 props={...props,branches:[{id:'gold-coast',name:'Gold Coast'},{id:'lotte-2310',name:'Lotte 23/10'}]};render()
 assert.equal(get('select').props.value,'gold-coast');assert.equal(input().props.value,'3000000')
 input().props.onChange({target:{value:'2500000'}});render()
@@ -32,7 +33,7 @@ input().props.onChange({target:{value:'2.5'}});render();await tree.props.onSubmi
 input().props.onChange({target:{value:'2500000'}});render();saveError='failed'
 await tree.props.onSubmit({preventDefault(){}});render();assert.equal(input().props.value,'2500000');assert.ok(get('p',(n)=>n.props.role==='alert'))
 saveError='';await tree.props.onSubmit({preventDefault(){}});render();assert.equal(input().props.value,'2500000');assert.equal(month().props.disabled,false)
-month().props.onChange({target:{value:'2027-01'}});render();assert.equal(input().props.value,'','New month has no carry-over target')
+month().props.onChange({target:{value:'2027-01'}});render();assert.equal(input().props.value,'2500000');assert.match(String(all().filter((n)=>n.type==='small').map((n)=>n.props.children).join()),/đang dùng mốc tháng 2026-12/,'Inherited target is labelled')
 state={...state,available:false};render();assert.equal(get('button',(n)=>n.props.type==='submit').props.disabled,true)
 props={...props,user:{role:'manager'}};render();assert.equal(tree,null)
 console.log('BILL_SETTINGS_FORM_OK')

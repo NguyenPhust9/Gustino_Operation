@@ -2,7 +2,7 @@
 
 User decision 2026-12-09: replace personal daily/weekly bonuses with a single tier payment per whole POS bill, conditional on the branch reaching its daily revenue target. December 2026: lotte-2310 2,000,000; gold-coast and lotte-vt 3,000,000. Interpret bands continuously as [33,000,95,000), [95,000,330,000), [330,000,+inf). All same-day bills qualify when the day reaches target. Zero below 33,000. No quantity multiplier or allocation revenue duplication.
 
-Month policy is explicit, no automatic carry forward. Pre-December history and unconfigured unrelated branches retain their prior policy. Configuring a new branch starts bill mode there from its first configured month; missing subsequent month earns zero. Receipt business date and branch determine policy even after an employee transfers. Admin edits config only; existing receipt and payslip records are not migrated. Published payslip commission is frozen.
+A month without its own target reuses the latest earlier month's target (owner decision 2027-01-01, replaces the earlier no-carry rule). Pre-December history and unconfigured unrelated branches retain their prior policy. Configuring a new branch starts bill mode there from its first configured month; missing subsequent month earns zero. Receipt business date and branch determine policy even after an employee transfers. Admin edits config only; existing receipt and payslip records are not migrated. Published payslip commission is frozen.
 
 ## Executed batch 1
 
