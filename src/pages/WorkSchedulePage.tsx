@@ -6,12 +6,13 @@ import { addLocalDateKeyDays, localDateKey, localDateKeyWeekday } from '../lib/d
 import { isCurrentStaff } from '../lib/employmentStatus'
 import { KITCHEN_PAYROLL_BRANCH, payrollBranchId } from '../lib/payroll'
 import {
-  branchShare, calculateDay, compareWithRegistrations, sendWorkSchedule, clearWorkScheduleDay, DEFAULT_HOURS_PER_DAY, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchRegisteredShifts, fetchScheduleWages, fetchWorkSchedule,
+  branchDayTotals, dayCost, FLAT_HOURLY_RATE, compareWithRegistrations, sendWorkSchedule, clearWorkScheduleDay, DEFAULT_HOURS_PER_DAY, fillEmptyWorkSchedule, fetchBranchDailyRevenue, fetchRegisteredShifts, fetchScheduleWages, fetchWorkSchedule,
   planFromRegistrations, paidByHour, planHours, resolveWage, saveScheduleWages, saveWorkSchedule, validatePlan, wageGroup, WAGE_GROUP_LABELS,
   type DayPlan, type ScheduleWage, type SendDay, type WageGroup, type WorkScheduleEntry,
 } from '../lib/workSchedule'
 import { buildWorkScheduleWorkbook, planTone } from '../lib/workScheduleWorkbook'
 import type { AppUser, EmployeeProfile } from '../types'
+import { WorkScheduleAllBranches } from './WorkScheduleAllBranches'
 import './WorkSchedulePage.css'
 
 const WEEKDAYS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
@@ -40,7 +41,10 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   const [period, setPeriod] = useState(() => localDateKey().slice(0, 7))
   const [chosenBranch, setChosenBranch] = useState('')
   const branchId = branches.some((branch) => branch.id === chosenBranch) ? chosenBranch : branches[0].id
-  const [view, setView] = useState<'shift' | 'pay'>('shift')
+  const [view, setView] = useState<'shift' | 'pay' | 'all'>('shift')
+  /** Tính thử mọi người cùng một mức giờ. Chỉ đổi số tiền trên màn hình, không lưu và không đổi mức lương đã nhập. */
+  const [flat, setFlat] = useState(false)
+  const flatRate = flat ? FLAT_HOURLY_RATE : null
   const [employees, setEmployees] = useState<EmployeeProfile[] | null>(null)
   const [shiftTimes, setShiftTimes] = useState<Array<{ branchId: string; time: string }>>([])
   /** `saved` là ô admin tự xếp; `registered` là ca nhân viên đăng ký, luôn đọc mới và chỉ hiện ở ô admin chưa xếp. */
@@ -144,17 +148,14 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   const rows = useMemo(() => people.map((person) => {
     const applied = resolveWage(wages, person.employee.id, person.group, period)
     const plans = dates.map((date) => entries[keyOf(person.employee.id, date)] as WorkScheduleEntry | undefined)
-    const results = plans.map((plan) => calculateDay(plan, person.group, applied?.wage || null))
+    const results = plans.map((plan) => dayCost(plan, person.group, applied?.wage || null, flatRate))
     const total = results.reduce<{ days: number; hours: number; overtime: number; pay: number }>((sum, item) => ({ days: sum.days + item.days, hours: sum.hours + item.hours, overtime: sum.overtime + item.overtime, pay: sum.pay + (item.pay || 0) }), { days: 0, hours: 0, overtime: 0, pay: 0 })
     return { ...person, applied, plans, results, total }
-  }), [people, wages, entries, dates, period])
+  }), [people, wages, entries, dates, period, flatRate])
 
-  const footer = useMemo(() => dates.map((_, day) => rows.reduce((sum, row) => {
-    const share = branchShare(row.plans[day], branchId)
-    return { people: sum.people + Number(share > 0), hours: sum.hours + row.results[day].hours * share, pay: sum.pay + (row.results[day].pay || 0) * share, missing: sum.missing || (share > 0 && row.results[day].pay === null) }
-  }, { people: 0, hours: 0, pay: 0, missing: false })), [rows, dates, branchId])
+  const footer = useMemo(() => branchDayTotals(rows, branchId, dates.length), [rows, dates, branchId])
   const monthPay = footer.reduce((sum, day) => sum + day.pay, 0)
-  const missingWage = rows.filter((row) => row.total.days > 0 && !row.applied)
+  const missingWage = rows.filter((row) => !flat && row.total.days > 0 && !row.applied)
   const crossBranch = rows.some((row) => row.plans.some((plan) => plan?.segments.some((segment) => segment.branchId !== branchId)))
   const revenueDays = revenue?.key === scopeKey && !revenue.error ? revenue.days : null
   const monthRevenue = revenueDays ? Object.values(revenueDays).reduce((sum, value) => sum + value, 0) : 0
@@ -265,11 +266,11 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
   return <section className="work-schedule">
     <header className="ws-head">
       <div><h1>Xếp lịch làm</h1><p>Ca nhân viên đăng ký tự hiện trong bảng. Bạn xếp hoặc sửa ca xong thì bấm Gửi lịch cho nhân viên để họ thấy. Không làm đổi chấm công hay phiếu lương.</p></div>
-      <span className="ws-status" role="status">{pending > 0 ? 'Đang lưu…' : loading ? error ? 'Chưa tải được' : 'Đang tải…' : 'Đã lưu'}</span>
+      <span className="ws-status" role="status">{pending > 0 ? 'Đang lưu…' : view === 'all' ? '' : loading ? error ? 'Chưa tải được' : 'Đang tải…' : 'Đã lưu'}</span>
     </header>
 
     <div className="ws-bar">
-      <label>Chi nhánh<select value={branchId} onChange={(event) => { setChosenBranch(event.target.value); setAdded([]); setBrush(null); setCopyWeek(''); setNotice('') }}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+      {view !== 'all' && <label>Chi nhánh<select value={branchId} onChange={(event) => { setChosenBranch(event.target.value); setAdded([]); setBrush(null); setCopyWeek(''); setNotice('') }}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>}
       <div className="ws-month">
         <button type="button" aria-label="Tháng trước" onClick={() => { setPeriod(shiftMonth(period, -1)); setAdded([]); setCopyWeek('') }}>‹</button>
         <label>Tháng<input type="month" value={period} onChange={(event) => { if (event.target.value) { setPeriod(event.target.value); setAdded([]); setCopyWeek('') } }} /></label>
@@ -278,17 +279,20 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
       <div className="ws-tabs" role="group" aria-label="Kiểu xem">
         <button type="button" aria-pressed={view === 'shift'} onClick={() => setView('shift')}>Lịch ca</button>
         <button type="button" aria-pressed={view === 'pay'} onClick={() => setView('pay')}>Công &amp; lương</button>
+        <button type="button" aria-pressed={view === 'all'} onClick={() => setView('all')}>Tất cả điểm bán</button>
       </div>
       <div className="ws-actions">
+        <button type="button" className="ws-button ws-flat" aria-pressed={flat} onClick={() => setFlat((value) => !value)}>{flat ? 'Đang tính 28k/giờ' : 'Tính 28k/giờ'}</button>
         <button type="button" className="ws-button" onClick={() => setWageOpen(true)} disabled={!employees}>Nhập mức lương</button>
-        <button type="button" className="ws-button" onClick={() => void exportExcel()} disabled={loading || !rows.length}>Xuất Excel</button>
-        <button type="button" className="ws-button primary" onClick={prepareSend} disabled={loading || pending > 0 || !rows.length}>Gửi lịch cho nhân viên</button>
+        {view !== 'all' && <><button type="button" className="ws-button" onClick={() => void exportExcel()} disabled={loading || !rows.length}>Xuất Excel</button>
+        <button type="button" className="ws-button primary" onClick={prepareSend} disabled={loading || pending > 0 || !rows.length}>Gửi lịch cho nhân viên</button></>}
       </div>
     </div>
 
     {error && <p className="ws-message error" role="alert">{error}</p>}
     {notice && <p className="ws-message">{notice}</p>}
-    {!loading && conflicts.length > 0 && <p className="ws-message warn">Đăng ký bị trùng giờ nên chưa hiện, hãy tự xếp: {conflicts.map((entry) => `${employees?.find((employee) => employee.id === entry.employeeId)?.name || ''} ngày ${shortDate(entry.workDate)}`).join(', ')}.</p>}
+    {flat && <p className="ws-message">Đang tính mọi người {money(FLAT_HOURLY_RATE)} một giờ, kể cả giờ tăng ca. Mức lương đã nhập vẫn giữ nguyên, bấm lại nút để tính theo mức đó.</p>}
+    {view !== 'all' && !loading && conflicts.length > 0 && <p className="ws-message warn">Đăng ký bị trùng giờ nên chưa hiện, hãy tự xếp: {conflicts.map((entry) => `${employees?.find((employee) => employee.id === entry.employeeId)?.name || ''} ngày ${shortDate(entry.workDate)}`).join(', ')}.</p>}
 
     {view === 'shift' && <>
       <div className="ws-brushes" role="group" aria-label="Chọn ca để xếp">
@@ -313,7 +317,10 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     </div>}
     {view === 'pay' && missingWage.length > 0 && <p className="ws-message warn">Chưa có lương của {missingWage.map((row) => row.employee.name).join(', ')} nên tổng lương chưa gồm {missingWage.length === 1 ? 'bạn này' : 'các bạn này'}. <button type="button" onClick={() => setWageOpen(true)}>Nhập mức lương</button></p>}
 
-    <div className="ws-scroll" aria-busy={loading}>
+    {view === 'all' && <WorkScheduleAllBranches user={user} employees={employees} branches={branches} dates={dates} today={today} wages={wages} flatRate={flatRate} settled={() => queue.current}
+      onOpenBranch={(id) => { setChosenBranch(id); setAdded([]); setBrush(null); setCopyWeek(''); setNotice(''); setView('shift') }} onOpenWages={() => setWageOpen(true)} />}
+
+    {view !== 'all' && <div className="ws-scroll" aria-busy={loading}>
       <table>
         <thead><tr>
           <th className="ws-name" scope="col">Nhân viên</th>
@@ -332,7 +339,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
               </button></td>
             })}
             <td className="num">{decimal(row.total.days)}</td><td className="num">{decimal(row.total.hours)}</td><td className="num">{row.total.overtime ? decimal(row.total.overtime) : ''}</td>
-            <td className="num pay">{row.applied || !row.total.days ? money(row.total.pay) : 'Chưa có lương'}{row.applied?.personal && <small>mức riêng</small>}</td>
+            <td className="num pay">{flat || row.applied || !row.total.days ? money(row.total.pay) : 'Chưa có lương'}{!flat && row.applied?.personal && <small>mức riêng</small>}</td>
           </tr>)}
         </tbody>
         {!loading && rows.length > 0 && <tfoot>
@@ -348,8 +355,8 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
         </tfoot>}
       </table>
       {(loading || !rows.length) && <p className="ws-empty">{loading ? error ? 'Chưa tải được lịch.' : 'Đang tải lịch…' : 'Chi nhánh này chưa có nhân viên nào đang làm.'}</p>}
-    </div>
-    {crossBranch && <p className="ws-hint">Cột bên phải là tổng của mỗi người ở mọi chi nhánh. Các dòng tổng bên dưới chỉ tính phần giờ làm tại {branchName(branchId)}.</p>}
+    </div>}
+    {view !== 'all' && crossBranch && <p className="ws-hint">Cột bên phải là tổng của mỗi người ở mọi chi nhánh. Các dòng tổng bên dưới chỉ tính phần giờ làm tại {branchName(branchId)}.</p>}
 
     {editing && editingRow && <CellEditor key={keyOf(editing.employeeId, editing.date)} name={editingRow.employee.name} hourly={paidByHour(editingRow.group, editingRow.applied?.wage)} hoursPerDay={editingRow.applied?.wage.hoursPerDay || DEFAULT_HOURS_PER_DAY} date={editing.date} branchId={branchId} branches={branches} presets={presets}
       plan={entries[keyOf(editing.employeeId, editing.date)]} onClose={() => setEditing(null)}
@@ -365,7 +372,7 @@ export function WorkSchedulePage({ user }: { user: AppUser }) {
     </Dialog>}
     {sendDays && <SendDialog user={user} days={sendDays} period={period} nameOf={(id) => rows.find((row) => row.employee.id === id)?.employee.name || ''} branchName={branchName} onClose={() => setSendDays(null)}
       onSent={(message) => { setSendDays(null); setNotice(message); setReload((value) => value + 1) }} />}
-    {wageOpen && employees && <WageDialog user={user} period={period} wages={wages} people={rows.map((row) => ({ id: row.employee.id, name: row.employee.name, group: row.group }))} onClose={() => setWageOpen(false)}
+    {wageOpen && employees && <WageDialog user={user} period={period} wages={wages} people={view === 'all' ? employees.filter(isCurrentStaff).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map((employee) => ({ id: employee.id, name: employee.name, group: wageGroup(employee) })) : rows.map((row) => ({ id: row.employee.id, name: row.employee.name, group: row.group }))} onClose={() => setWageOpen(false)}
       onSaved={(saved) => { setWages((current) => [...current.filter((wage) => !saved.some((item) => item.scope === wage.scope && item.period === wage.period)), ...saved]); setWageOpen(false); setNotice('Đã lưu mức lương.') }} />}
   </section>
 }

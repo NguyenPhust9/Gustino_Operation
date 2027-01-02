@@ -100,6 +100,24 @@ export function branchShare(plan: DayPlan | undefined, branchId: string) {
   return total ? plan.segments.filter((segment) => segment.branchId === branchId).reduce((sum, segment) => sum + segmentHours(segment), 0) / total : 0
 }
 
+/** Mức tính thử chung cho mọi người khi admin bật nút trên trang Xếp lịch làm. */
+export const FLAT_HOURLY_RATE = 28000
+
+/** Như calculateDay; khi có `flatRate` thì tiền = tổng giờ × mức đó cho mọi người, công và tăng ca vẫn giữ nguyên. */
+export function dayCost(plan: DayPlan | undefined, group: WageGroup | null, wage: ScheduleWage | null, flatRate: number | null): DayResult {
+  const result = calculateDay(plan, group, wage)
+  return flatRate === null ? result : { ...result, pay: result.hours * flatRate }
+}
+
+export interface DayTotal { people: number; hours: number; pay: number; missing: boolean }
+/** Tổng từng ngày của một chi nhánh; `missing` là có người chưa có mức lương. */
+export function branchDayTotals(rows: Array<{ plans: Array<DayPlan | undefined>; results: DayResult[] }>, branchId: string, dayCount: number): DayTotal[] {
+  return Array.from({ length: dayCount }, (_, day) => rows.reduce<DayTotal>((sum, row) => {
+    const share = branchShare(row.plans[day], branchId)
+    return { people: sum.people + Number(share > 0), hours: sum.hours + row.results[day].hours * share, pay: sum.pay + (row.results[day].pay || 0) * share, missing: sum.missing || (share > 0 && row.results[day].pay === null) }
+  }, { people: 0, hours: 0, pay: 0, missing: false }))
+}
+
 /** Đổi ca đã duyệt bên Lịch đăng ký ca thành ô lịch. Chỉ đọc; ngày có ca trùng giờ được trả về ở `conflicts` để admin tự xếp. */
 export type RegisteredShift = Pick<ShiftRegistration, 'userId' | 'workDate' | 'branchId' | 'startTime' | 'endTime' | 'status'>
 export function planFromRegistrations(registrations: RegisteredShift[]) {
@@ -182,6 +200,15 @@ export async function fetchWorkSchedule(user: AppUser, filters: { branchId: stri
   return (await readAll((from, to) => client.from('work_schedule_entries').select(ENTRY_COLUMNS)
     .in('employee_id', ids).gte('work_date', filters.from).lte('work_date', filters.to)
     .order('employee_id').order('work_date').range(from, to))).map(mapEntry)
+}
+
+/** Lịch admin đã xếp của mọi nhân viên ở mọi chi nhánh. */
+export async function fetchAllWorkSchedule(user: AppUser, from: string, to: string): Promise<WorkScheduleEntry[]> {
+  assertAdmin(user)
+  if (shouldUseLanApi(user) || !supabase) return apiJson<WorkScheduleEntry[]>(`/work-schedule?from=${from}&to=${to}`, {}, { user })
+  const client = supabase
+  return (await readAll((start, end) => client.from('work_schedule_entries').select(ENTRY_COLUMNS)
+    .gte('work_date', from).lte('work_date', to).order('employee_id').order('work_date').range(start, end))).map(mapEntry)
 }
 
 /** Ca nhân viên đã đăng ký ở mọi chi nhánh, gồm cả người đã nghỉ việc. Chỉ đọc các cột cần để vẽ lịch. */
